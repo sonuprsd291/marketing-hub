@@ -77,7 +77,7 @@ export function clientLines(d: ReportData): string[] {
     if (k && terms.now) {
       const page1 = k.bands.slice(0, 2), now = page1.reduce((n, b) => n + b.keywords, 0), was = page1.reduce((n, b) => n + b.prevKeywords, 0);
       const moves = (title: string, list: typeof k.improved) => { const known = list.filter((x) => x.position != null && x.prevPosition != null).slice(0, 3); return known.length ? ` ${title}: ${known.map((x) => `"${x.query}" from ${x.prevPosition} to ${x.position}`).join(", ")}.` : ""; };
-      if (now || was) out.push(`**Google page one:** ${some(now, "search term")}${!terms.before ? "." : ` (${before(was)}). ${num(k.enteredTop10)} moved up to page one and ${num(k.leftTop10)} dropped off it.${moves("Biggest gains", k.improved)}${moves("Biggest drops", k.declined)}`}`);
+      if (now || was) out.push(`**Google page one:** ${some(now, "search term")}${!terms.before ? "." : ` (${before(was)}). ${num(k.enteredTop10)} reached page one and ${num(k.leftTop10)} dropped off it.${moves("Biggest gains", k.improved)}${moves("Biggest drops", k.declined)}`}`);
     }
     const main = (targets ?? []).filter((t) => t.main && t.position != null).slice(0, 5);
     if (main.length) out.push(`**Priority keywords:** ${main.map((t) => `"${t.keyword}" at position ${t.position!.toFixed(1)}${t.change ? ` (${t.change > 0 ? "up" : "down"} ${Math.abs(t.change).toFixed(1)})` : ""}`).join(", ")}.`);

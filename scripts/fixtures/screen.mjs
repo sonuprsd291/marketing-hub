@@ -38,6 +38,7 @@ const ui = {
   PageHeader: ({ title, description, actions }) => el("h1", { children: [title, " ", description, " ", actions] }), Flash: () => null, Badge: ({ children }) => el("span", { children: [" ", children, " "] }), Empty: ({ title, children }) => el("div", { children: [title, ". ", children] }), Tabs: ({ items, active }) => el("nav", { children: items.map((i) => el("a", { href: i.href, children: `${i.label}${i.key === active ? "*" : ""} ` })) }),
   Card: ({ title, actions, children, id }) => el("section", { id, children: [title && el("h2", { children: title }), actions, children] }), Field: ({ label, hint, children }) => el("label", { children: [label, " ", children, " ", hint] }), Delta: () => null,
   NextStepCard: ({ label = "Do this next", title, children, action }) => el("div", { role: "next", children: [label, ": ", title, ". ", children, " ", action] }), Numbers: ({ cells }) => el("dl", { children: cells.filter(Boolean).map((c) => el("div", { children: [c.label, " ", c.value, c.hint && ` (${c.hint})`] })) }),
+  FoldIntro: ({ children, action }) => el("p", { children: [children, " ", action] }),
   Fold: ({ title, hint, children, id, open }) => el("details", { id, open, children: [el("summary", { children: [title, hint && " | ", hint] }), children] }),
   Table: ({ head, children }) => el("table", { children: [head.map((h) => el("th", { children: h })), children] }),
 };

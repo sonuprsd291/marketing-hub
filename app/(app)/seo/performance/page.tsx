@@ -7,7 +7,7 @@ import { DataCoverage } from "@/components/data-coverage";
 import { ReportTools } from "@/components/channel-tools";
 import { BingPanel } from "@/components/bing-panel";
 import { TrendChart } from "@/components/charts";
-import { PageHeader, Card, Fold, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
+import { PageHeader, Card, Fold, FoldIntro, Numbers, Table, Empty, Flash, Delta } from "@/components/ui";
 import type { Client } from "@/lib/db";
 import { activeClients, findClient, selectedClientId, type SP } from "@/lib/queries";
 import { selectedRange, alignComparison } from "@/lib/date-range";
@@ -155,8 +155,6 @@ function SearchTable({ rows, targets }: { rows: Search[]; targets: TargetKeyword
   );
 }
 const PageCell = ({ page, targets }: { page: string; targets: TargetKeyword[] }) => <td className="min-w-[9rem] break-all"><Link href={workbench(page)} className="hover:text-indigo-600">{path(page)}</Link><TargetTag level={pageLevel(page, targets)} /></td>;
-/** What a list is for, and where the work on it is done. */
-const Intro = ({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) => <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-2 pt-4 text-sm text-slate-600"><p className="min-w-0 flex-1">{children}</p>{action}</div>;
 
 function LoadingCard({ text }: { text: string }) {
   return <div className="mt-6 animate-pulse rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-500">{text}</div>;
@@ -186,23 +184,23 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
         {rules.note && <p role="note" className="mt-1 text-xs text-slate-500">{rules.note}</p>}
         <div className="fold-list !mt-3">
           {down && <Fold padded={false} title="Pages losing clicks" hint={`${many(found.declining, "page", "pages")} · most: ${path(down.page)}, ${num(down.prevClicks)} to ${num(down.clicks)}`}>
-            <Intro action={<Link href="/seo/content-refresh" className="btn btn-sm">{SEO_PAGE["content-refresh"]} <OutArrow /></Link>}>Down 30% or more, from at least 20 clicks.{more(opp.declining.length, found.declining)}</Intro>
+            <FoldIntro action={<Link href="/seo/content-refresh" className="btn btn-sm">{SEO_PAGE["content-refresh"]} <OutArrow /></Link>}>Down 30% or more, from at least 20 clicks.{more(opp.declining.length, found.declining)}</FoldIntro>
             <div className="num-stack"><Table stack head={["Page", "Clicks before", "Clicks now", "Change"]} align={["left", "right", "right", "right"]}>
               {opp.declining.map((r) => <tr key={r.id}><PageCell page={r.page} targets={targets} /><td data-label="Before" className="text-right tabular-nums">{num(r.prevClicks)}</td><td data-label="Now" className="text-right tabular-nums">{num(r.clicks)}</td><td data-label="Change" className="text-right"><Delta cur={r.clicks} prev={r.prevClicks} /></td></tr>)}
             </Table></div>
           </Fold>}
           {low && <Fold padded={false} title="Seen often, clicked too little" hint={`${many(found.ctrFixes, "page", "pages")} · first: ${path(low.page)}, ${pct(low.ctr)} click rate`}>
-            <Intro action={<Link href="/seo/ctr-rewriter" className="btn btn-sm">Write new titles <OutArrow /></Link>}>A better Google title and description can win these clicks.{more(opp.ctrFixes.length, found.ctrFixes)}</Intro>
+            <FoldIntro action={<Link href="/seo/ctr-rewriter" className="btn btn-sm">Write new titles <OutArrow /></Link>}>A better Google title and description can win these clicks.{more(opp.ctrFixes.length, found.ctrFixes)}</FoldIntro>
             <div className="num-stack"><Table stack head={["Page", "Position", "Times shown", "Click rate", "Expected"]} align={["left", "right", "right", "right", "right"]}>
               {opp.ctrFixes.map((r) => <tr key={r.id}><PageCell page={r.page} targets={targets} /><td data-label="Position" className="text-right tabular-nums">{r.position.toFixed(1)}</td><td data-label="Times shown" className="text-right tabular-nums">{num(r.impressions)}</td><td data-label="Click rate" className="text-right tabular-nums text-red-600">{pct(r.ctr)}</td><td data-label="Expected" className="text-right tabular-nums" title={`To be expected at this position: ${EXPECTED_RATE}.`}>{benchmarkCtr(r.position, opp.rates, r.page).toFixed(1)}%</td></tr>)}
             </Table></div>
           </Fold>}
           {near && <Fold padded={false} title="Close to the top 3" hint={`${many(found.quickWins, "search", "searches")} at positions 4 to 7 · first: “${near.query}”`}>
-            <Intro action={<Link href="/seo/queue" className="btn btn-sm">{SEO_PAGE.queue} <OutArrow /></Link>}>A small improvement on the page can push these into the top 3.{more(opp.quickWins.length, found.quickWins)}</Intro>
+            <FoldIntro action={<Link href="/seo/queue" className="btn btn-sm">{SEO_PAGE.queue} <OutArrow /></Link>}>A small improvement on the page can push these into the top 3.{more(opp.quickWins.length, found.quickWins)}</FoldIntro>
             <SearchTable targets={targets} rows={opp.quickWins} />
           </Fold>}
           {next && <Fold padded={false} title="Next in line" hint={`${many(found.striking, "search", "searches")} at positions 8 to 20 · first: “${next.query}”`}>
-            <Intro action={<Link href="/seo/queue" className="btn btn-sm">{SEO_PAGE.queue} <OutArrow /></Link>}>These need a fuller answer on the page and links from your other pages.{more(opp.striking.length, found.striking)}</Intro>
+            <FoldIntro action={<Link href="/seo/queue" className="btn btn-sm">{SEO_PAGE.queue} <OutArrow /></Link>}>These need a fuller answer on the page and links from your other pages.{more(opp.striking.length, found.striking)}</FoldIntro>
             <SearchTable targets={targets} rows={opp.striking} />
           </Fold>}
         </div>
@@ -213,7 +211,7 @@ async function GscDetail({ client, cur, prev, siteClicks, siteImpressions }: { c
 
       <div className="fold-list">
         {opp.keywords.length > 0 && <Fold open padded={false} title="Top searches" hint={`${many(opp.keywords.length, "search", "searches")} listed by Google`}>
-          <Intro action={<Link href="/seo/search-data" className="btn btn-sm">All {SEO_PAGE["search-data"].toLowerCase()} <OutArrow /></Link>}>{hidden.clicks >= 5 ? `${hidden.clicks}% of clicks came from searches Google does not list (hidden for privacy or too rare).` : "The 25 with the most clicks."}</Intro>
+          <FoldIntro action={<Link href="/seo/search-data" className="btn btn-sm">All {SEO_PAGE["search-data"].toLowerCase()} <OutArrow /></Link>}>{hidden.clicks >= 5 ? `${hidden.clicks}% of clicks came from searches Google does not list (hidden for privacy or too rare).` : "The 25 with the most clicks."}</FoldIntro>
           <SearchTable targets={targets} rows={best(opp.keywords)} />
         </Fold>}
         {opp.pages.length > 0 && <Fold padded={false} title="Top pages" hint={`${many(opp.pages.length, "page", "pages")} shown in Google · most clicks: ${path(best(opp.pages)[0].page)}`}>

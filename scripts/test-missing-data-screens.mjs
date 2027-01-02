@@ -268,36 +268,27 @@ test("Improve this page: clicks before that nobody measured are left out, and a 
 const SHOWN = { query: [["acme search", 30, 500, 5], ["other search", 10, 500, 8]], page: [["https://acme.test/page", 40, 1000, 6]], "query,page": [[["acme search", "https://acme.test/page"], 30, 500, 5]], device: [["MOBILE", 40, 1000, 6]], country: [["ind", 40, 1000, 6]] };
 const LAST = { ...SHOWN, query: [["acme search", 20, 500, 9], ["other search", 20, 500, 8]], page: [["https://acme.test/page", 50, 1000, 7]], device: [["MOBILE", 50, 1000, 7]], country: [["ind", 50, 1000, 7]] };
 const insight = (now, before) => { const o = seo(now, before); return edges(client(), { ...o, standIns: { ...o.standIns, "lib/tracked-keywords.ts": { trackedNow: null }, "lib/keyword-data.ts": { volumesFor: async () => new Map() } } }); };
-const insights = async (now, before) => (await seen(element(hub(insight(now, before))("components/seo-insights.tsx").SeoInsightsPage, { searchParams: DATES }))).split(/ vs 2 Oct – 31 Oct 2026 /)[1];
+const insights = async (now, before) => (await seen(element(hub(insight(now, before))("components/seo-insights.tsx").SeoInsightsPage, { searchParams: DATES }))).split(" what people were looking for. ")[1];
 test("Keyword insights: a period Google has no searches for is no 0 and no −100%, and nothing is new, lost or falling", async () => {
   const full = await insights(SHOWN, LAST), stopped = await insights({}, LAST), first = await insights(SHOWN, {}), empty = await insights({}, {});
-  const start = (page) => page.split(" Search intent ")[0], note = (when) => `Google lists no searches for ${when}, so there is nothing to compare.`;
-  const gone = `Keywords ranking ${EMPTY} Keywords on page one ${EMPTY} Brand share of clicks ${EMPTY} Pages getting clicks ${EMPTY} Keywords by Google position Export CSV How many search terms rank in each band. 1–3 — 4–10 — 11–20 — 21–50 — 51+ — Too little data: under 10 impressions, so no position —`;
-  assert.equal(start(full), "Keywords ranking 2 ±0% with at least 1 impression Keywords on page one 2 ±0% 0 new · 0 dropped off · 10+ impressions only Brand share of clicks 75% 10 non-brand clicks Pages getting clicks 1 Add search volumes in Rankings for traffic value Keywords by Google position Export CSV How many search terms rank in each band, this period (dark) vs the previous period (light). 1–3 0 ±0% 4–10 2 ±0% 11–20 0 ±0% 21–50 0 ±0% 51+ 0 ±0% Too little data: under 10 impressions, so no position 0 ±0% 40 of 40 listed clicks come from page-one keywords.");
-  assert.equal(start(stopped), `${note("1 Nov – 30 Nov 2026")} ${gone}`);
-  assert.equal(start(empty), `${note("1 Nov – 30 Nov 2026 or 2 Oct – 31 Oct 2026")} ${gone}`);
-  assert.equal(start(first), `${note("2 Oct – 31 Oct 2026")} Keywords ranking 2 with at least 1 impression Keywords on page one 2 10+ impressions only Brand share of clicks 75% 10 non-brand clicks Pages getting clicks 1 Add search volumes in Rankings for traffic value Keywords by Google position Export CSV How many search terms rank in each band. 1–3 0 4–10 2 11–20 0 21–50 0 51+ 0 Too little data: under 10 impressions, so no position 0 40 of 40 listed clicks come from page-one keywords.`);
-  const rest = (page) => [["Why people search", "Position changes"], ["Position changes", "Brand vs non-brand"], ["Below typical = titles and descriptions to rewrite.", "Rewrite low-CTR titles"], ["Top pages", "Pages competing"], ["or no clear main page.", "Devices"], ["Devices", "Countries"], ["Countries", "Google hides rare"]].map(([from, to]) => between(page, from, to));
-  const none = "No searches for these dates", days = "No data for these dates", split = (a, b) => `Keywords Clicks CTR Pos. Brand 1 30${a} 6.0% 5.0 Other 1 10${b} 2.0% 8.0`, spots = "Position Keywords Your CTR Typical 5 1 6.0% 6.0% 8 1 2.0% 3.2%", fine = "Nothing to fix Each search has one clear page.";
-  const pages = (change) => `· 40 clicks on all pages Export CSV Page Clicks Impr. Pos. Keywords On page one Top keyword /page 40${change} 1,000 6.0 1 1 acme search #5`, place = (name, change) => `Clicks Share CTR Pos. ${name} 40${change} 100% 4.0% 6.0`;
-  assert.deepEqual(rest(full).toSpliced(1, 1), [split(" ↑50.0% good", " ↓50.0% bad"), spots, pages(" ↓20.0% bad"), fine, place("Mobile", " ↓20.0% bad"), place("India", " ↓20.0% bad")]);
-  assert.match(rest(full)[1], /^Export CSV Moved up · 1Dropped · 0New keywords · 0Lost keywords · 0 .* acme search 5 9 ↑4 good 30 ↑50\.0% good 500 /);
-  assert.deepEqual(rest(first), [split("", ""), "Nothing to compare Google lists no searches for 2 Oct – 31 Oct 2026.", spots, pages(""), fine, place("Mobile", ""), place("India", "")]);
-  assert.deepEqual(rest(stopped), [none, "Nothing to compare Google lists no searches for 1 Nov – 30 Nov 2026.", none, "Export CSV No pages with clicks in this period", none, days, days]);
+  const note = (when) => `Google lists no searches for ${when}, so there is nothing to compare.`, title = "How the searches are doing · 1 Nov – 30 Nov 2026", none = "— No data in this period", gone = `${title} Searches on page one ${none} Non-brand clicks ${none} Searches that showed the site ${none}`;
+  assert.equal(stopped, `${note("1 Nov – 30 Nov 2026")} ${gone}`); assert.equal(empty, `${note("1 Nov – 30 Nov 2026 or 2 Oct – 31 Oct 2026")} ${gone}`, "nothing else, and no empty headings");
+  const boxes = (page) => [[title, "Behind the numbers"], ["Behind the numbers", "What people were looking for"], [" Position", "Where the searches stand"], ["Click rate", "Pages and the searches they win"], ["On page one Position", "Countries and devices"], ["Country Clicks Share Click rate Position", "Device Clicks"], ["Device Clicks Share Click rate Position", "Checked, nothing"]].map(([from, to]) => page.includes(from) && page.split(to)[0].split(`${from} `).at(-1).trim());
+  const bands = (before, few) => `1–3 0 ${few} 0 — 4–10 · rest of page one 2 ${before} 40 4.0% 11–20 · just below page one 0 ${few} 0 — 21–50 0 ${few} 0 — 51+ 0 ${few} 0 — Too little data · shown under 10 times, so no position 0 ${few} 0 —`, other = "Other No clear signal and not about what the site sells, such as “other search” 1 10", brand = "Brand Looking for this business by name, such as “acme search” 1 30", place = (name, change) => `${name} 40${change} 100% 4.0% 6.0`;
+  const down = " ↓20.0% bad", moved = "What moved Moves of a place or more, for searches shown 10 times or more. The ones that matter most for clicks come first. Moved up 1 search · first: “acme search”, 9 to 5 Results to show the client. One that stops short of the top 3 can use a link from another page. Export CSV Search Before Now Clicks Times shown acme search /page 9 5 ↑4.0 good 30 ↑50.0% good 500 No search dropped, disappeared or came in.";
+  assert.deepEqual(boxes(full), [`Searches on page one 2 ±0% 0 came in, 0 fell out Non-brand clicks 10 ↓50.0% bad 75% of clicks came from the brand name Searches that showed the site 2 ±0% ${moved}`, "", `${brand} ↑50.0% good 6.0% 5.0 ${other} ↓50.0% bad 2.0% 8.0`, bands(2, 0), `/page “acme search” at 5 40${down} 1 1 6.0`, place("India", down), place("Mobile", down)]);
+  assert.ok(first.startsWith(`${note("2 Oct – 31 Oct 2026")} ${title} `)); assert.deepEqual(boxes(first), ["Searches on page one 2 Non-brand clicks 10 75% of clicks came from the brand name Searches that showed the site 2", "", `${brand} 6.0% 5.0 ${other} 2.0% 8.0`, bands("—", "—"), "/page “acme search” at 5 40 1 1 6.0", place("India", ""), place("Mobile", "")]);
 });
 test("Keyword insights: Google can hide every search of a small site and still list its pages", async () => {
   const page = await insights({ ...SHOWN, query: [], "query,page": [] }, LAST);
-  assert.match(page, /^Google lists no searches for 1 Nov – 30 Nov 2026, so there is nothing to compare\. Keywords ranking — No data in this period .* Pages getting clicks 1 /);
-  assert.match(page, / Top pages · 40 clicks on all pages .* \/page 40 ↓20\.0% bad /);
+  assert.match(page, /^Google lists no searches for 1 Nov – 30 Nov 2026, so there is nothing to compare\. .* Searches on page one — No data in this period /); assert.match(page, / Pages and the searches they win 1 page · most clicks: \/page .* \/page 40 ↓20\.0% bad — — 6\.0 /, "how many searches show it isn't known, so no 0"); assert.doesNotMatch(page, /What moved|What people were looking for|Where the searches stand|Checked, nothing/);
 });
 test("Keyword insights: searches that all showed under 10 times are too little data for page one, not 0", async () => {
   const RARE = { ...SHOWN, query: [["acme search", 1, 9, 2], ["other search", 0, 4, 3]] }, OFF = { ...SHOWN, query: [["acme search", 3, 500, 24]] };
-  const parts = async (now, before) => { const page = await insights(now, before); return [between(page, "Keywords on page one", "Brand share of clicks"), /listed clicks/.test(page), between(page, "Below typical = titles and descriptions to rewrite.", "Rewrite low-CTR titles")]; };
-  const none = "No search on page one had 10+ impressions", short = "Too little data No search had 10+ impressions";
-  assert.deepEqual(await parts(RARE, LAST), [short, false, none]);
-  assert.deepEqual(await parts(RARE, RARE), [short, false, none]);
-  assert.deepEqual((await parts(SHOWN, RARE)).slice(0, 2), ["2 10+ impressions only", true], "nothing to compare with, and nothing is new");
-  assert.deepEqual(await parts(OFF, OFF), ["0 ±0% 0 new · 0 dropped off · 10+ impressions only", true, none], "enough data and none on page one: a real 0");
+  const tile = async (now, before) => { const page = await insights(now, before); return [between(page, "Searches on page one", "Non-brand clicks"), /Where the searches stand/.test(page)]; }, short = ["Too little data No search was shown 10 times", false];
+  assert.deepEqual(await tile(RARE, LAST), short); assert.deepEqual(await tile(RARE, RARE), short);
+  assert.deepEqual(await tile(SHOWN, RARE), ["2", true], "nothing to compare with, and nothing is new");
+  assert.deepEqual(await tile(OFF, OFF), ["0 ±0% 0 came in, 0 fell out", true], "enough data and none on page one: a real 0");
 });
 test("The CSV of Keyword insights: a cell that is not known stays empty", async () => {
   const rows = async (now, before, type) => (await (await hub(insight(now, before))("app/api/seo/export/route.ts").GET(new Request(`https://hub.test/api/seo/export?${new URLSearchParams({ ...DATES, client: "1", type })}`))).text()).trim().split("\r\n").slice(1);
@@ -311,11 +302,11 @@ test("The CSV of Keyword insights: a cell that is not known stays empty", async 
 });
 
 // ─── The share of clicks Google hides ───────────────────
-/** Keyword insights for a site with 1,200 impressions: the number of searches with too few of them and the line under it, and the last line of the page. */
+/** Keyword insights for a site with 1,200 impressions: its tile for clicks without the brand name, the number of searches with too few impressions, and what it says about clicks Google names no search for. */
 async function hiddenLines(clicks, cups, plates) {
   const figures = { gsc: { now: search(clicks, 1200, 5) } }, query = [["acme cups", ...cups, 5], ["paper plates", ...plates, 12]];
   const page = await seen(element(hub({ ...insight({ query }, {}), "lib/metrics.ts": totals(figures) })("components/seo-insights.tsx").SeoInsightsPage, { searchParams: DATES }));
-  return [between(page, "so no position", "Search intent"), /Google hides rare searches for privacy: (.*?) here have no search named, so keyword totals stay below the site and page totals\. /.exec(page)?.[1]];
+  return [between(page, "Non-brand clicks", "Searches that showed the site"), /so no position (\d+) /.exec(page)?.[1], /Google names no search for (\d+%) of the clicks/.exec(page)?.[1]];
 }
 /** Search data for the same site, from the real store: what it says above the table. */
 async function hiddenSentence(clicks, listed) {
@@ -324,18 +315,17 @@ async function hiddenSentence(clicks, listed) {
   const { SearchData } = hub(edges(client(), { rows, standIns: { "lib/keyword-data.ts": { volumesFor: async () => new Map() } } }))("components/search-data.tsx");
   return / clicks and 800 impressions in this row\. (.*?), so searches never add up to the total\. /.exec(await seen(element(SearchData, { searchParams: { from: NOW.start, to: NOW.end } })))?.[1];
 }
-const onPageOne = "30 of 40 listed clicks come from page-one keywords.", inAll = (clicks, pct) => `The site had ${clicks} clicks in all; Google hides the searches behind ${pct}% of them.`;
-for (const [name, clicks, [cups, plates], note, share, sentence] of [
-  ["no clicks", 0, [0, 0], "0", "33% of impressions", "Google hides the searches behind 33% of impressions"],
-  ["none hidden, a real 0%", 40, [30, 10], `0 ${onPageOne} ${inAll(40, 0)}`, "0% of clicks and 33% of impressions", "The site had 40 clicks in all: Google hides the searches behind 0% of clicks and 33% of impressions"],
-  ["some hidden", 50, [30, 10], `0 ${onPageOne} ${inAll(50, 20)}`, "20% of clicks and 33% of impressions", "The site had 50 clicks in all: Google hides the searches behind 20% of clicks and 33% of impressions"],
-  ["all hidden", 12, [0, 0], `0 ${inAll(12, 100)}`, "100% of clicks and 33% of impressions", "The site had 12 clicks in all: Google hides the searches behind 100% of clicks and 33% of impressions"],
+for (const [name, clicks, [cups, plates], lines, sentence] of [
+  ["no clicks", 0, [0, 0], ["0", "0", undefined], "Google hides the searches behind 33% of impressions"],
+  ["none hidden, a real 0%", 40, [30, 10], ["10 75% of clicks came from the brand name", "0", undefined], "The site had 40 clicks in all: Google hides the searches behind 0% of clicks and 33% of impressions"],
+  ["some hidden", 50, [30, 10], ["10 75% of clicks came from the brand name", "0", "20%"], "The site had 50 clicks in all: Google hides the searches behind 20% of clicks and 33% of impressions"],
+  ["all hidden", 12, [0, 0], ["— Google names no search for these clicks", "0", "100%"], "The site had 12 clicks in all: Google hides the searches behind 100% of clicks and 33% of impressions"],
 ]) {
-  test(`Keyword insights, clicks Google hides: ${name}`, async () => assert.deepEqual(await hiddenLines(clicks, [cups, 500], [plates, 300]), [note, share]));
+  test(`Keyword insights, clicks Google hides: ${name}`, async () => assert.deepEqual(await hiddenLines(clicks, [cups, 500], [plates, 300]), lines));
   test(`Search data, clicks Google hides: ${name}`, async () => assert.equal(await hiddenSentence(clicks, cups + plates), sentence));
 }
 test("Keyword insights, clicks Google hides: no clicks, and too few impressions for any position", async () => {
-  assert.deepEqual(await hiddenLines(0, [0, 9], [0, 4]), ["2", "99% of impressions"], "no empty line, and no 0 in its place");
+  assert.deepEqual(await hiddenLines(0, [0, 9], [0, 4]), ["0", undefined, undefined], "no table of positions without one");
 });
 
 // ─── Clicks from Google ─────────────────────────────────

@@ -18,6 +18,7 @@ import { countryCode, deviceCode } from "./gsc-store-math";
 import { volumesFor, livePositions } from "./keyword-data";
 import { MIN_IMPRESSIONS, NOT_SHOWING, TOO_LITTLE, enoughData, noChance } from "./seo-number-rules";
 import { seoInsights, competitorInsights } from "./seo-insights";
+import { mainPages, withPages } from "./insight-view-rules";
 import { redirectOf } from "./crawl-math";
 import { volumeState, volumeCell } from "./keyword-data-math";
 import { REASONS, summarize, sitemapProblems, type Reason } from "./index-coverage-math";
@@ -736,10 +737,11 @@ export async function seoInsightsTool(c: Client, a: { days?: number; start?: str
   const clicksOf = (l: { clicks: number }[]) => l.reduce((n, x) => n + x.clicks, 0);
   // Only the ten with the most clicks are listed: none in these is none at all.
   const places = (l: typeof d.devices) => noChance(before(l).map((x) => ({ ...x, share: clickShare(x.share, clicksOf(l)) })));
-  const mv = (l: typeof d.movers.improved) => moves(l.slice(0, n).map((m) => ({ query: m.query, position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
+  const now = mainPages(d.rows.pageQueries), then = mainPages(d.rows.prevPageQueries);
+  const mv = (l: typeof d.movers.improved) => moves(withPages(l.slice(0, n), now, then, () => null).map((m) => ({ query: m.query, page: m.page, ...(m.was ? { pageBefore: m.was } : {}), position: m.position, previous: m.prevPosition, change: m.change, clicks: m.clicks, prevClicks: m.prevClicks, impressions: m.impressions || m.prevImpressions })));
   return {
     client: c.name, period: d.dates.current, previous: d.dates.previous,
-    note: "Search Console (two to three days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
+    note: "Search Console (two to three days behind). Each list shows up to `limit` rows; `listed` has the full counts. redirectsTo = the Hub's page check saw this address redirect (Search Console still reports the old one). change > 0 = moved up. page = the page Google shows most for a search, pageBefore = the one it showed before. ctrByPosition.expected = what can be expected at that position, going by this site's own pages. Intent and brand are rule-based labels. trafficValue = clicks × average top-of-page bid, only for keywords with a saved bid, in the client's currency.",
     ...dataNote(...(said[0] === said[1] ? [said[0]] : [said[0] && `Searches: ${said[0]}`, said[1] && `Pages, devices and countries: ${said[1]}`]), searches.now && !positions.now && `${TOO_LITTLE} for a position: no search had ${MIN_IMPRESSIONS} impressions.`, searches.before && fairNote(d.dates)),
     totals: { keywords: shown(d.totals.keywords), prevKeywords: searches.before ? d.totals.prevKeywords : null, top10: positions.now ? d.totals.top10 : null, prevTop10: positions.before ? d.totals.prevTop10 : null, pages: pages.now ? d.totals.pages : null, pageClicks: pages.now ? d.pageClicks : null, siteClicks: d.hidden?.siteClicks ?? null }, hiddenByGoogle: d.hidden ? { clicksPct: clickShare(d.hidden.clicks, d.hidden.siteClicks), impressionsPct: d.hidden.impressions } : null, tooLittleData: { keywords: shown(d.few.keywords), previous: searches.before ? d.few.prev : null, clicks: shown(d.few.clicks), meaning: "Under 10 impressions: no position, in no band and not on page one." }, positionBands: d.distribution.map((b) => ({ band: b.label, keywords: shown(b.keywords), previous: searches.before ? b.prevKeywords : null, clicks: shown(b.clicks) })),
     movers: { counts: moves(d.movers.counts), enteredPageOne: moves(d.movers.enteredTop10), leftPageOne: moves(d.movers.leftTop10), improved: mv(d.movers.improved), declined: mv(d.movers.declined), newKeywords: mv(d.movers.gained), lostKeywords: mv(d.movers.lost) },

@@ -61,6 +61,9 @@ export function Fold({ title, hint, children, open, className, padded = true, id
   </details>;
 }
 
+/** The first line in a Fold that holds a table: what the list is for, and where the work on it is done. */
+export const FoldIntro = ({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) => <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-2 pt-4 text-sm text-slate-600"><p className="min-w-[15rem] flex-1">{children}</p>{action}</div>;
+
 export type NumberCell = { label: string; value: React.ReactNode; cur?: number; prev?: number; invert?: boolean; places?: boolean; hint?: React.ReactNode; href?: string };
 /** A few numbers in one strip instead of a row of separate boxes. */
 export function Numbers({ cells, className }: { cells: (NumberCell | false | null | undefined)[]; className?: string }) {

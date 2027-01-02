@@ -1,12 +1,14 @@
 import "server-only";
 import { trackedNow } from "./tracked-keywords";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, type Client } from "./db";
+import { db, rankKeywords, serpResults, keywordVolumes, indexStatus, seoServices, type Client } from "./db";
 import { redirectTargets } from "./crawl-math";
 import { gscQuery } from "./integrations/google";
 import { foldSections, hiddenShare, pageThrough } from "./gsc-sync-math";
 import { totalsFor } from "./metrics";
 import { enoughData } from "./seo-number-rules";
+import { siteRates } from "./ctr-benchmark";
+import { ownCountries } from "./insight-view-rules";
 import { searchDates } from "./search-dates";
 import { memoAssets } from "./asset-memo";
 import { volumesFor } from "./keyword-data";
@@ -51,8 +53,9 @@ async function bidsFor(clientId: string): Promise<Map<string, Bid>> {
 /** Every keyword report for one client and period. Throws when Search Console can't be read. */
 export async function seoInsights(client: Client, chosen: Range, before: Range) {
   const dates = await searchDates(client.id, chosen, before), { current: cur, previous: prev } = dates;
-  const [rows, bids, tracked, checked] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, client.id), trackedNow)),
-    db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`))]);
+  const [rows, bids, tracked, checked, services] = await Promise.all([insightRows(client, cur, prev), bidsFor(client.id), db.select({ k: rankKeywords.keyword }).from(rankKeywords).where(and(eq(rankKeywords.clientId, client.id), trackedNow)),
+    db.select({ url: indexStatus.url, crawl: indexStatus.crawl }).from(indexStatus).where(and(eq(indexStatus.clientId, client.id), sql`${indexStatus.crawl} is not null`)),
+    db.select({ areas: seoServices.areas }).from(seoServices).where(eq(seoServices.clientId, client.id))]);
   const brand = clientBrandTerms(client);
   const site = await totalsFor(client.id, "gsc", cur).catch(() => null), listed = { clicks: rows.queries.reduce((a, r) => a + r.clicks, 0), impressions: rows.queries.reduce((a, r) => a + r.impressions, 0) };
   const hidden = site?.impressions ? { ...hiddenShare(site, [listed]), siteClicks: site.clicks } : null;
@@ -84,12 +87,14 @@ export async function seoInsights(client: Client, chosen: Range, before: Range) 
     movers: keywordMovers(rows.queries, rows.prevQueries),
     brandSplit: brandSplit(rows.queries, rows.prevQueries, brand),
     intent: intentMix(rows.queries, rows.prevQueries, brand, vocab),
-    ctr: ctrByPosition(rows.queries),
+    ctr: ctrByPosition(rows.queries, 10, siteRates(rows.pages.map((p) => ({ ...p, page: p.key })))),
     topPages: topPages(rows.pages, rows.prevPages, rows.pageQueries),
     cannibalization: await protectMerges(client.id, cannibalization(rows.pageQueries, { brand, prev: rows.prevPageQueries })),
     value: trafficValue(rows.queries, bids, normKeyword),
     devices: breakdown(rows.devices, rows.prevDevices),
     countries: breakdown(rows.countries, rows.prevCountries),
+    /** The countries the client sells in, by its own areas served; none when they don't say. */
+    served: ownCountries(client.businessProfile?.markets, services),
   };
 }
 export type SeoInsights = Awaited<ReturnType<typeof seoInsights>>;

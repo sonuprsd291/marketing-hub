@@ -129,8 +129,8 @@ test("ads with nothing this period follow the same rule, and a sum is only compa
 test("search terms read from Google on their own count, even when the totals are missing", () => {
   const seo = (now, before, cur, prev) => ({ ...GONE.seo, cur, prev, keywords: { bands: [{ label: "1–3", keywords: now, prevKeywords: before }], enteredTop10: 1, leftTop10: 0, improved: [], declined: [] } });
   const said = (d) => [kpiLines(d).find((l) => /^Keyword/.test(l)), clientLines(d).find((l) => /page one/.test(l)), text(render(d)).match(/1–3 .*? (?=Average|SEO|Plain|\d+ search|$)/)?.[0].trim()];
-  assert.deepEqual(said(base({ seo: seo(4, 0, none, search) })), ["Keyword positions: 4 search terms on Google page one (previously 0); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (0 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 0 +4"]);
-  assert.deepEqual(said(base({ seo: seo(4, 3, search, none) })), ["Keyword positions: 4 search terms on Google page one (previously 3); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (3 the month before). 1 moved up to page one and 0 dropped off it.", "1–3 4 3 +1"]);
+  assert.deepEqual(said(base({ seo: seo(4, 0, none, search) })), ["Keyword positions: 4 search terms on Google page one (previously 0); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (0 the month before). 1 reached page one and 0 dropped off it.", "1–3 4 0 +4"]);
+  assert.deepEqual(said(base({ seo: seo(4, 3, search, none) })), ["Keyword positions: 4 search terms on Google page one (previously 3); 1 reached page one, 0 dropped off.", "**Google page one:** 4 search terms (3 the month before). 1 reached page one and 0 dropped off it.", "1–3 4 3 +1"]);
   assert.deepEqual(said(base({ seo: seo(0, 3, none, search) })), [undefined, undefined, undefined], "terms that nobody could read have not dropped off");
 });
 test("visits without a purchase are a real 0: the fall is shown, counted and told to the AI", () => {

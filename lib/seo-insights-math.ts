@@ -3,6 +3,7 @@
  * Pure: no server imports, so scripts/test-seo-insights.mjs can import it.
  */
 import { expectedCtr } from "./opportunity-rules";
+import { benchmarkCtr, genericCtr, type SiteRates } from "./ctr-benchmark";
 import { MIN_IMPRESSIONS, enoughData } from "./seo-number-rules";
 import { redirectRisk } from "./seo-safe-rules";
 import { overlap, ownWords, pageKind, siteTopics, isElsewhere, otherPlace, type PageKind, type SiteTopics } from "./page-topic-rules";
@@ -50,6 +51,12 @@ export function positionDistribution(cur: DimRow[], prev: DimRow[], minImpressio
 export type Mover = { query: string; position: number | null; prevPosition: number | null; change: number | null; clicks: number; prevClicks: number; impressions: number; prevImpressions: number };
 export type Movers = { improved: Mover[]; declined: Mover[]; gained: Mover[]; lost: Mover[]; enteredTop10: number; leftTop10: number; counts: { improved: number; declined: number; gained: number; lost: number } };
 
+/** Searches that are on page one now and weren't before, and the other way round. Counted as page one is counted everywhere, so the two explain the whole difference. */
+function pageOneMoves(cur: DimRow[], prev: DimRow[]) {
+  const on = (rows: DimRow[]) => new Set(rows.filter((r) => enoughData(r.impressions) && r.position <= 10).map((r) => r.key)), now = on(cur), before = on(prev);
+  return { enteredTop10: [...now].filter((k) => !before.has(k)).length, leftTop10: [...before].filter((k) => !now.has(k)).length };
+}
+
 /**
  * Semrush-style position changes between two periods. Change is positive when the keyword moved up.
  * New = shown now but not (or barely) before; lost = shown before, not now. Tiny keywords are ignored so noise doesn't swamp the list.
@@ -58,7 +65,6 @@ export function keywordMovers(cur: DimRow[], prev: DimRow[], o: { minImpressions
   const minImpressions = o.minImpressions ?? 10, minChange = o.minChange ?? 1, limit = o.limit ?? 50;
   const before = new Map(prev.map((r) => [r.key, r])), now = new Map(cur.map((r) => [r.key, r]));
   const improved: Mover[] = [], declined: Mover[] = [], gained: Mover[] = [], lost: Mover[] = [];
-  let enteredTop10 = 0, leftTop10 = 0;
   for (const r of cur) {
     const p = before.get(r.key);
     const m: Mover = { query: r.key, position: r1(r.position), prevPosition: p && p.impressions >= minImpressions ? r1(p.position) : null, change: p ? r1(p.position - r.position) : null, clicks: r.clicks, prevClicks: p?.clicks ?? 0, impressions: r.impressions, prevImpressions: p?.impressions ?? 0 };
@@ -66,21 +72,19 @@ export function keywordMovers(cur: DimRow[], prev: DimRow[], o: { minImpressions
     if (!p || Math.min(r.impressions, p.impressions) < minImpressions) continue; // a move needs enough data on both sides
     if (m.change! >= minChange) improved.push(m);
     else if (m.change! <= -minChange) declined.push(m);
-    if (r.position <= 10 && p.position > 10) enteredTop10++;
-    if (r.position > 10 && p.position <= 10) leftTop10++;
   }
   for (const p of prev) {
     if (p.impressions < minImpressions) continue;
     const r = now.get(p.key);
     if (r && r.impressions >= Math.max(2, minImpressions / 5)) continue;
     lost.push({ query: p.key, position: null, prevPosition: r1(p.position), change: null, clicks: r?.clicks ?? 0, prevClicks: p.clicks, impressions: r?.impressions ?? 0, prevImpressions: p.impressions });
-    if (p.position <= 10) leftTop10++;
   }
-  // Biggest traffic effect first: a move on a big keyword matters more than a jump on a tiny one.
-  const weight = (m: Mover) => Math.abs(m.change ?? 0) * Math.log10(10 + Math.max(m.impressions, m.prevImpressions));
-  improved.sort((a, b) => weight(b) - weight(a)); declined.sort((a, b) => weight(b) - weight(a));
-  gained.sort((a, b) => b.impressions - a.impressions); lost.sort((a, b) => b.prevImpressions - a.prevImpressions);
-  return { improved: improved.slice(0, limit), declined: declined.slice(0, limit), gained: gained.slice(0, limit), lost: lost.slice(0, limit), enteredTop10, leftTop10, counts: { improved: improved.length, declined: declined.length, gained: gained.length, lost: lost.length } };
+  // What matters most for clicks first: the clicks the move is worth at the usual click rates, then the places moved on a search that is seen often.
+  const seen = (m: Mover) => Math.max(m.impressions, m.prevImpressions), worth = (m: Mover) => seen(m) * Math.abs(genericCtr(m.position!) - genericCtr(m.prevPosition!)), places = (m: Mover) => Math.abs(m.change!) * Math.log10(10 + seen(m));
+  const byWorth = (a: Mover, b: Mover) => worth(b) - worth(a) || places(b) - places(a);
+  improved.sort(byWorth); declined.sort(byWorth);
+  gained.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions); lost.sort((a, b) => b.prevClicks - a.prevClicks || b.prevImpressions - a.prevImpressions);
+  return { improved: improved.slice(0, limit), declined: declined.slice(0, limit), gained: gained.slice(0, limit), lost: lost.slice(0, limit), ...pageOneMoves(cur, prev), counts: { improved: improved.length, declined: declined.length, gained: gained.length, lost: lost.length } };
 }
 
 // ─── Branded vs non-branded ─────────────────────────────
@@ -118,12 +122,12 @@ export const isBranded = (query: string, terms: string[]) => {
 /** One per line or comma; for the brand words fields. */
 export const termList = (raw: string | null | undefined) => [...new Set(String(raw ?? "").split(/[\n,]+/).map((x) => x.trim().toLowerCase()).filter((x) => x.length >= 2 && x.length <= 60))].slice(0, 40);
 
-export type Split = { key: string; label: string; keywords: number; clicks: number; impressions: number; prevClicks: number; prevImpressions: number; ctr: number; position: number };
+export type Split = { key: string; label: string; keywords: number; clicks: number; impressions: number; prevClicks: number; prevImpressions: number; ctr: number; position: number; /** The search with the most clicks in it. */ example: string | null };
 function splitBy(cur: DimRow[], prev: DimRow[], groups: { key: string; label: string }[], groupOf: (q: string) => string): Split[] {
-  const acc = new Map(groups.map((g) => [g.key, { ...g, keywords: 0, clicks: 0, impressions: 0, prevClicks: 0, prevImpressions: 0, posSum: 0 }]));
-  for (const r of cur) { const x = acc.get(groupOf(r.key)); if (!x) continue; x.keywords++; x.clicks += r.clicks; x.impressions += r.impressions; x.posSum += r.position * r.impressions; }
+  const acc = new Map(groups.map((g) => [g.key, { ...g, keywords: 0, clicks: 0, impressions: 0, prevClicks: 0, prevImpressions: 0, posSum: 0, best: null as DimRow | null }]));
+  for (const r of cur) { const x = acc.get(groupOf(r.key)); if (!x) continue; x.keywords++; x.clicks += r.clicks; x.impressions += r.impressions; x.posSum += r.position * r.impressions; if (!x.best || r.clicks > x.best.clicks || (r.clicks === x.best.clicks && r.impressions > x.best.impressions)) x.best = r; }
   for (const r of prev) { const x = acc.get(groupOf(r.key)); if (!x) continue; x.prevClicks += r.clicks; x.prevImpressions += r.impressions; }
-  return [...acc.values()].map(({ posSum, ...x }) => ({ ...x, ctr: r2(ratio(x.clicks, x.impressions) * 100), position: r1(ratio(posSum, x.impressions)) }));
+  return [...acc.values()].map(({ posSum, best, ...x }) => ({ ...x, ctr: r2(ratio(x.clicks, x.impressions) * 100), position: r1(ratio(posSum, x.impressions)), example: best?.key ?? null }));
 }
 export const brandSplit = (cur: DimRow[], prev: DimRow[], terms: string[]) =>
   splitBy(cur, prev, [{ key: "brand", label: "Brand" }, { key: "generic", label: "Non-brand" }], (q) => (terms.length && isBranded(q, terms) ? "brand" : "generic"));
@@ -177,15 +181,15 @@ export const intentMix = (cur: DimRow[], prev: DimRow[], terms: string[], vocab?
 
 // ─── Click-through by position ──────────────────────────
 export type CtrPoint = { position: number; clicks: number; impressions: number; ctr: number; expected: number; keywords: number };
-/** This site's CTR at each page-one position against the usual CTR for that spot. Keywords below `minImpressions` are left out. */
-export function ctrByPosition(rows: DimRow[], minImpressions = 10): CtrPoint[] {
+/** This site's CTR at each page-one position against what can be expected there, by the same rule as the low click rate check (`rates`: what its own pages get). Keywords below `minImpressions` are left out. */
+export function ctrByPosition(rows: DimRow[], minImpressions = 10, rates?: SiteRates | null): CtrPoint[] {
   const by = new Map<number, { clicks: number; impressions: number; keywords: number }>();
   for (const r of rows) {
     if (r.impressions < minImpressions || !(r.position > 0) || r.position >= 10.5) continue;
     const p = Math.max(1, Math.round(r.position)), x = by.get(p) ?? { clicks: 0, impressions: 0, keywords: 0 };
     x.clicks += r.clicks; x.impressions += r.impressions; x.keywords++; by.set(p, x);
   }
-  return Array.from({ length: 10 }, (_, i) => i + 1).map((p) => { const x = by.get(p) ?? { clicks: 0, impressions: 0, keywords: 0 }; return { position: p, ...x, ctr: r2(ratio(x.clicks, x.impressions) * 100), expected: expectedCtr(p) }; });
+  return Array.from({ length: 10 }, (_, i) => i + 1).map((p) => { const x = by.get(p) ?? { clicks: 0, impressions: 0, keywords: 0 }; return { position: p, ...x, ctr: r2(ratio(x.clicks, x.impressions) * 100), expected: benchmarkCtr(p, rates) }; });
 }
 
 // ─── Top pages with keyword counts ──────────────────────
