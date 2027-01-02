@@ -59,13 +59,20 @@ test("a period without ad data is marked, and its figures stay numbers", async (
   const key = await createSuiteAdsKey(a.id, false);
   const meta = async (from, to) => { const p = (await read(key, `start=${daysAgo(from)}&end=${daysAgo(to)}`)).body.platforms.find((x) => x.platform === "meta"); return [p.hasData, p.hadData, p.spend, p.prevSpend, p.clicks, p.impressions, p.leads]; };
   // The account sent data 3 and 40 days ago
-  assert.deepEqual(await meta(30, 10), [false, true, 0, 800, 0, 0, 0], "none now");
-  assert.deepEqual(await meta(5, 1), [true, false, 1000, 0, 0, 0, 12], "none before");
+  assert.deepEqual(await meta(30, 10), [false, true, 0, null, 0, 0, 0], "none now");
+  assert.deepEqual(await meta(5, 1), [true, false, 1000, null, 0, 0, 12], "none before");
   assert.deepEqual(await meta(20, 15), [false, false, 0, 0, 0, 0, 0], "in neither: listed for its campaigns");
   // Shown without spend or leads, and no campaigns: a real 0, not an account without data
   await db.insert(metricsDaily).values({ clientId: b.id, source: "google_ads", date: daysAgo(3), impressions: 40 });
   const google = (await read(await createSuiteAdsKey(b.id, false))).body.platforms.find((p) => p.platform === "google_ads");
   assert.deepEqual([google?.hasData, google?.hadData, google?.spend, google?.leads, google?.impressions], [true, false, 0, 0, 40]);
+});
+
+test("which ad accounts are connected, with or without data", async () => {
+  const key = await createSuiteAdsKey(b.id, false), of = async (accounts) => { await db.update(clients).set(accounts).where(eq(clients.id, b.id)); return (await read(key)).body.connected; };
+  assert.deepEqual(await of({ metaAdAccountId: null, googleAdsCustomerId: null }), { google_ads: false, meta: false });
+  assert.deepEqual(await of({ metaAdAccountId: "1" }), { google_ads: false, meta: true });
+  assert.deepEqual(await of({ metaAdAccountId: null, googleAdsCustomerId: "1" }), { google_ads: true, meta: false });
 });
 
 test("wrong, replaced and removed keys and inactive clients are refused", async () => {

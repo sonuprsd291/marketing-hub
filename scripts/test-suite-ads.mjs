@@ -28,19 +28,21 @@ test("leads per campaign: id first, then a unique name on the same platform; a s
 test("data in both periods: the figures as they were, and both periods marked", () => {
   assert.deepEqual(platformFigures(ads, sent({ spend: 800 }), 1), { spend: 1000.46, prevSpend: 800, clicks: 120, impressions: 9000, leads: 12.35, hasData: true, hadData: true });
 });
-test("no data now: still numbers, but marked, so it is not a fall of 100%", () => {
-  assert.deepEqual(platformFigures(none, ads, 0), { spend: 0, prevSpend: 1000.46, clicks: 0, impressions: 0, leads: 0, hasData: false, hadData: true });
+test("no data now: still numbers, but marked, with nothing to compare, so it is not a fall of 100%", () => {
+  assert.deepEqual(platformFigures(none, ads, 0), { spend: 0, prevSpend: null, clicks: 0, impressions: 0, leads: 0, hasData: false, hadData: true });
 });
-test("no data before: still a number, but marked, so it is not growth from 0", () => {
-  assert.deepEqual(platformFigures(ads, none, 0), { spend: 1000.46, prevSpend: 0, clicks: 120, impressions: 9000, leads: 12.35, hasData: true, hadData: false });
+test("no data before: marked, with nothing to compare, so it is not growth from 0", () => {
+  assert.deepEqual(platformFigures(ads, none, 0), { spend: 1000.46, prevSpend: null, clicks: 120, impressions: 9000, leads: 12.35, hasData: true, hadData: false });
 });
 test("real zeros: ads that were shown without spend or leads are data, and stay in the answer without campaigns", () => {
   const zeros = { spend: 0, prevSpend: 0, clicks: 0, leads: 0 };
   assert.deepEqual(platformFigures(shown, shown, 0), { ...zeros, impressions: 500, hasData: true, hadData: true });
-  assert.deepEqual(platformFigures(shown, none, 0), { ...zeros, impressions: 500, hasData: true, hadData: false });
-  assert.deepEqual(platformFigures(none, shown, 0), { ...zeros, impressions: 0, hasData: false, hadData: true });
+  assert.equal(platformFigures(shown, ads, 0).prevSpend, 1000.46, "a real fall to 0 is still compared");
+  assert.deepEqual(platformFigures(shown, none, 0), { ...zeros, prevSpend: null, impressions: 500, hasData: true, hadData: false });
+  assert.deepEqual(platformFigures(none, shown, 0), { ...zeros, prevSpend: null, impressions: 0, hasData: false, hadData: true });
 });
 test("no data in either period: left out, unless there are campaigns to show", () => {
   assert.equal(platformFigures(none, none, 0), null);
+  // Not a gap, so the earlier spend stays 0: null would stop the Suite from comparing the other platform
   assert.deepEqual(platformFigures(none, none, 1), { spend: 0, prevSpend: 0, clicks: 0, impressions: 0, leads: 0, hasData: false, hadData: false });
 });

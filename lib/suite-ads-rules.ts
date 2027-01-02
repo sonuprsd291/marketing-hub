@@ -42,12 +42,13 @@ export const r2 = (n: number) => Math.round(n * 100) / 100;
 /**
  * One platform's figures, or null when there is nothing to show: no data in either period and no campaigns. They stay numbers, because the Suite is an app of its own
  * that may expect them. `hasData` (this period) and `hadData` (the one before) tell it when a 0 means "no data" and is not to be shown or compared
- * (report-data-rules.ts). Ads that were shown without spend or leads are data: their 0 is real.
+ * (report-data-rules.ts). Ads that were shown without spend or leads are data: their 0 is real. `prevSpend` is only there to compare with, and every version of the
+ * Suite takes null as "nothing to compare", so that is what it gets when just one of the periods has data: otherwise it shows a fall or growth that never happened.
  */
 export function platformFigures(now: Totals, prev: Totals, campaigns: number) {
   const { now: hasData, before: hadData } = known({ cur: now, prev });
   if (!hasData && !hadData && !campaigns) return null;
-  return { spend: r2(now.spend), prevSpend: r2(prev.spend), clicks: now.clicks, impressions: now.impressions, leads: r2(now.leads), hasData, hadData };
+  return { spend: r2(now.spend), prevSpend: hasData === hadData ? r2(prev.spend) : null, clicks: now.clicks, impressions: now.impressions, leads: r2(now.leads), hasData, hadData };
 }
 
 const lc = (s: string | null) => (s ?? "").trim().toLowerCase();

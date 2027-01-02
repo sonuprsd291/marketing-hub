@@ -70,6 +70,8 @@ export async function suiteAds(c: Client, range: Window, approve: boolean) {
   return {
     clientId: c.id, client: c.name, currency: c.currency || "INR", range, canApprove: approve,
     syncedAt: stats.reduce<Date | null>((d, s) => (!d || s.syncedAt > d ? s.syncedAt : d), null),
+    // Tells "not connected" from "no data", also for a platform that is left out of `platforms`
+    connected: { google_ads: !!c.googleAdsCustomerId, meta: !!c.metaAdAccountId } satisfies Record<Platform, boolean>,
     platforms, campaigns, waiting: waiting.map(shape), recent: recent.map(shape),
   };
 }
