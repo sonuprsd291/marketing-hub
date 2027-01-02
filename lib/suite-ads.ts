@@ -7,7 +7,7 @@ import { linksOf } from "./client-integrations";
 import { shift } from "./dates";
 import { totalsFor } from "./metrics";
 import { getSetting, setSetting } from "./settings";
-import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord, suiteAdsSetting, type AdLead, type Platform, type Window } from "./suite-ads-rules";
+import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord, platformFigures, r2, suiteAdsSetting, type AdLead, type Platform, type Window } from "./suite-ads-rules";
 
 /*
  * What a client's Business Suite (Ads app) may read and decide with its ads key: that client's Google and Meta spend,
@@ -37,7 +37,6 @@ export async function requireSuiteAdsAccess(req: Request): Promise<{ client: Cli
 
 const PLATFORMS: Platform[] = ["google_ads", "meta"];
 const DAY = 86400000;
-const r2 = (n: number) => Math.round(n * 100) / 100;
 const shape = (x: AdChange) => ({ id: x.id, platform: x.platform, action: x.action, title: x.title, reason: x.reason, status: x.status, error: x.error, createdAt: x.createdAt });
 
 /** Leads that came in on these days (India time). */
@@ -59,12 +58,12 @@ export async function suiteAds(c: Client, range: Window, approve: boolean) {
   const hasCrm = links.some((l) => l.provider === "dbs_suite"), counts = crmByPlatform(leads);
   const platforms = [], campaigns = [];
   for (const { p, now, prev } of totals) {
-    const rows = stats.filter((s) => s.platform === p);
-    if (!now.spend && !prev.spend && !rows.length) continue;
+    const rows = stats.filter((s) => s.platform === p), figures = platformFigures(now, prev, rows.length);
+    if (!figures) continue;
     // Campaign figures cover the 7 days before the last sync (lib/jobs/sync.ts), whatever period was asked for
     const synced = rows[0] ? new Date(+rows[0].syncedAt + 330 * 60000).toISOString().slice(0, 10) : null;
     const campaignRange = synced ? { start: shift(synced, -7), end: shift(synced, -1) } : range;
-    platforms.push({ platform: p, spend: r2(now.spend), prevSpend: r2(prev.spend), clicks: now.clicks, impressions: now.impressions, leads: r2(now.leads), campaignRange, crm: hasCrm ? counts[p] : null });
+    platforms.push({ platform: p, ...figures, campaignRange, crm: hasCrm ? counts[p] : null });
     const crm = hasCrm && rows.length ? crmByCampaign(rows, await leadsIn(c.id, campaignRange)) : null;
     campaigns.push(...rows.map((x, i) => ({ id: x.campaignId, platform: p, name: x.name, status: x.status, spend: r2(x.spend), clicks: x.clicks, leads: r2(x.leads), crm: crm ? crm[i] : null })));
   }

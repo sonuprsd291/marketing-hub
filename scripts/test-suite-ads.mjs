@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord } from "../lib/suite-ads-rules.ts";
+import { emptyTotals } from "../lib/metrics.ts";
+import { crmByCampaign, crmByPlatform, keyClient, makeKey, parseKeyRecord, platformFigures } from "../lib/suite-ads-rules.ts";
 
 const ID = "b11a0d23-b727-4065-9205-2b43731c8ddd";
+/** What an ad account sent in a period. Nothing at all: every total is 0. */
+const sent = (o = {}) => ({ ...emptyTotals(), ...o }), none = sent(), ads = sent({ spend: 1000.456, clicks: 120, impressions: 9000, leads: 12.345 }), shown = sent({ impressions: 500 });
 const lead = (o) => ({ channel: "meta_ads", campaign: null, campaignId: null, createdAt: new Date(), stageType: "open", value: 0, invoiced: 0, ...o });
 
 test("a key names its client, and anything else is not a key", () => {
@@ -21,4 +24,23 @@ test("leads per campaign: id first, then a unique name on the same platform; a s
   const c = [{ platform: "meta", campaignId: "1", name: "Water" }, { platform: "meta", campaignId: "2", name: "Twin" }, { platform: "meta", campaignId: "3", name: "Twin" }, { platform: "google_ads", campaignId: "9", name: "Water" }];
   const r = crmByCampaign(c, [lead({ campaignId: "1", campaign: "Old name" }), lead({ campaign: " water " }), lead({ campaign: "3" }), lead({ campaign: "Twin" }), lead({ channel: "google_ads", campaign: "Water" }), lead({})]);
   assert.deepEqual(r.map((x) => x.leads), [2, 0, 1, 1]);
+});
+test("data in both periods: the figures as they were, and both periods marked", () => {
+  assert.deepEqual(platformFigures(ads, sent({ spend: 800 }), 1), { spend: 1000.46, prevSpend: 800, clicks: 120, impressions: 9000, leads: 12.35, hasData: true, hadData: true });
+});
+test("no data now: still numbers, but marked, so it is not a fall of 100%", () => {
+  assert.deepEqual(platformFigures(none, ads, 0), { spend: 0, prevSpend: 1000.46, clicks: 0, impressions: 0, leads: 0, hasData: false, hadData: true });
+});
+test("no data before: still a number, but marked, so it is not growth from 0", () => {
+  assert.deepEqual(platformFigures(ads, none, 0), { spend: 1000.46, prevSpend: 0, clicks: 120, impressions: 9000, leads: 12.35, hasData: true, hadData: false });
+});
+test("real zeros: ads that were shown without spend or leads are data, and stay in the answer without campaigns", () => {
+  const zeros = { spend: 0, prevSpend: 0, clicks: 0, leads: 0 };
+  assert.deepEqual(platformFigures(shown, shown, 0), { ...zeros, impressions: 500, hasData: true, hadData: true });
+  assert.deepEqual(platformFigures(shown, none, 0), { ...zeros, impressions: 500, hasData: true, hadData: false });
+  assert.deepEqual(platformFigures(none, shown, 0), { ...zeros, impressions: 0, hasData: false, hadData: true });
+});
+test("no data in either period: left out, unless there are campaigns to show", () => {
+  assert.equal(platformFigures(none, none, 0), null);
+  assert.deepEqual(platformFigures(none, none, 1), { spend: 0, prevSpend: 0, clicks: 0, impressions: 0, leads: 0, hasData: false, hadData: false });
 });
