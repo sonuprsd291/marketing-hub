@@ -1346,8 +1346,9 @@ export const merchantProducts = pgTable("merchant_products", {
   status: text("status"),
   availability: text("availability"),
   price: doublePrecision("price"),
-  clicks30: integer("clicks_30").notNull().default(0),
-  impressions30: integer("impressions_30").notNull().default(0),
+  /** In Shopping, last 30 days. Null = unknown: Google's report doesn't say which are this product's (lib/merchant-views-rules.ts) */
+  clicks30: integer("clicks_30"),
+  impressions30: integer("impressions_30"),
   issues: jsonb("issues").$type<{ code: string; attribute?: string; severity: string; resolution?: string }[]>().notNull().default([]),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.clientId, t.accountId, t.offerId] })]);

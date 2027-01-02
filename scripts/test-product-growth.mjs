@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, openFindings, approvedTitles, filterCounts, isUnread, FILTERS, hasPromo, isShouting } from '../lib/product-growth-math.ts';
+import { shoppingTitle, titleChanges, missingSearches, productFindings, averageCostPerSale, growthScore, linkedOrder, lastSent, draftMessage, openFindings, approvedTitles, filterCounts, isUnread, sumViews, FILTERS, hasPromo, isShouting } from '../lib/product-growth-math.ts';
 import { parseLimits, weeklyCap, DEFAULT_LIMITS } from '../lib/paid-limits.ts';
 
 const offer = (o = {}) => ({ offerId: 'a1', language: 'en', feedLabel: 'IN', dataSource: 'accounts/1/dataSources/2', title: 'Acme Whey Isolate 1kg', description: 'x'.repeat(200), link: 'https://s.in/products/whey', brand: 'Acme', color: '', size: '', material: '', gtin: true, image: '', status: 'ELIGIBLE', issues: [], clicks: 5, impressions: 100, ads: null, ...o });
@@ -58,6 +58,16 @@ test('which products are not showing is unknown until the linked account was rea
   assert.deepEqual(count([row(title), row({ clicks: 0, impressions: 0 })]), [1, 0, 1], 'read, and every product shows: a real 0');
   assert.deepEqual(count([row({ ...title, ...unread }), row(unread)]), [1, null, 1]);
   assert.deepEqual([isUnread([row(unread)]), isUnread([row({ clicks: 0 })]), isUnread([])], [true, false, false]);
+  const unseen = { clicks: null, impressions: null };
+  assert.deepEqual(count([row({ status: 'NOT_ELIGIBLE_OR_DISAPPROVED', ...unseen }), row({ ...title, ...unseen })]), [2, 1, 1], "their clicks are unknown, the status is not");
+  assert.deepEqual(count([row(title), row(unread)]), [1, 0, 1], 'Google has no status for one of them yet');
+});
+test('clicks and views of a product with several items are unknown when one item\'s are', () => {
+  assert.deepEqual(sumViews([offer(), offer({ clicks: 2, impressions: 30 })]), { clicks: 7, impressions: 130 });
+  assert.deepEqual(sumViews([offer({ clicks: 0, impressions: 0 })]), { clicks: 0, impressions: 0 });
+  const unknown = offer({ clicks: null, impressions: null });
+  assert.deepEqual([sumViews([offer(), unknown]), sumViews([unknown, offer()])], [null, null]);
+  assert.doesNotMatch(texts(productFindings([offer({ clicks: 0, impressions: 0 }), unknown], seo({ clicks: 50 }), null)), /no views in Shopping/);
 });
 test('linking the Hub feed keeps the existing order and the store feed', () => {
   const hub = 'accounts/1/dataSources/9', other = { supplementalDataSourceName: 'accounts/1/dataSources/5' };

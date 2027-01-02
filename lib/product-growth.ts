@@ -6,6 +6,7 @@ import { getSetting, setSetting } from "./settings";
 import { daysAgo } from "./dates";
 import { adsMetrics, googleAdsSearch } from "./integrations/google";
 import { merchantOffers } from "./integrations/google-merchant";
+import { unknownViews } from "./merchant-views-rules";
 import { issueLabel, syncMerchant } from "./merchant";
 import { samePage } from "./internal-links-math";
 import { auditProducts, writeProductFixes } from "./product-seo";
@@ -59,14 +60,18 @@ export async function checkGrowth(c: Client): Promise<GrowthCheck> {
   if (!found.length) throw new Error("Merchant Center has no online products for this account yet.");
   if (!c.googleAdsCustomerId) notes.push("Google Ads is not linked, so ad spend per product is not shown.");
   // Until the account was read once, its status and clicks are unknown, not 0.
-  const read = synced || !!link.lastSyncAt, state = new Map((read ? await db.select().from(merchantProducts).where(and(eq(merchantProducts.clientId, c.id), eq(merchantProducts.accountId, account))) : []).map((p) => [p.offerId, p]));
+  const read = synced || !!link.lastSyncAt, stored = read ? await db.select().from(merchantProducts).where(and(eq(merchantProducts.clientId, c.id), eq(merchantProducts.accountId, account))) : [], state = new Map(stored.map((p) => [p.offerId, p]));
+  // An item Google has no status for yet is not stored. It has no views, unless every product's are unknown.
+  const why = read && unknownViews(stored.map((p) => p.clicks30)), none = stored.some((p) => p.clicks30 !== null) ? 0 : null;
+  if (why) notes.push(`${why} The order leaves them out.`);
   // The same item sold in two countries shares one id and one ad figure, so its spend is counted on the first only.
   const counted = new Set<string>(), groups = new Map<string, Offer[]>();
   for (const o of found) {
     if (!/^https?:\/\//i.test(o.link)) continue;
     const s = state.get(o.offerId), first = !counted.has(o.offerId);
     counted.add(o.offerId);
-    const offer: Offer = { ...o, description: o.description.slice(0, 200), status: s?.status ?? null, issues: [...new Set((s?.issues ?? []).map((i) => issueLabel(i.code)))].slice(0, 5), clicks: !read ? null : first ? s?.clicks30 ?? 0 : 0, impressions: !read ? null : first ? s?.impressions30 ?? 0 : 0, ads: ads ? (first && ads.get(o.offerId.toLowerCase())) || { spend: 0, clicks: 0, conversions: 0, value: 0 } : null };
+    const views = (n: number | null = none) => (n === null || first ? n : 0);
+    const offer: Offer = { ...o, description: o.description.slice(0, 200), status: s?.status ?? null, issues: [...new Set((s?.issues ?? []).map((i) => issueLabel(i.code)))].slice(0, 5), clicks: views(s?.clicks30), impressions: views(s?.impressions30), ads: ads ? (first && ads.get(o.offerId.toLowerCase())) || { spend: 0, clicks: 0, conversions: 0, value: 0 } : null };
     const k = pageKey(o.link);
     groups.set(k, [...(groups.get(k) ?? []), offer]);
   }

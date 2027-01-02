@@ -1,6 +1,7 @@
 /**
  * A client's Merchant Center account or LinkedIn page is changed to another one. Claude and the Hub's screens then show only what the one linked now sent,
- * and it counts as never read until its first good read. Against a real Postgres, with a stand-in for Google and LinkedIn.
+ * and it counts as never read until its first good read. A product has its own clicks and views from Google's report. When the report doesn't say whose they
+ * are, they are unknown, not 0. Against a real Postgres, with a stand-in for Google and LinkedIn.
  * Needs DATABASE_URL and AUTH_SECRET (run `npm run db:migrate` first):  npm run test:link-source
  */
 import test, { after, before } from "node:test";
@@ -22,7 +23,8 @@ import { productsToImprove } from "../lib/mcp-growth.ts";
 import { NOT_READ, NO_BEFORE } from "../lib/mcp-number-rules.ts";
 import { linkedinPage, merchantCenter } from "../lib/mcp-tools.ts";
 import { syncMerchant } from "../lib/merchant.ts";
-import { checkGrowth } from "../lib/product-growth.ts";
+import { checkGrowth, loadGrowth } from "../lib/product-growth.ts";
+import { productFindings } from "../lib/product-growth-math.ts";
 import { saveLinkedinConfig } from "../lib/service-config.ts";
 import { saveIntegration } from "../lib/settings.ts";
 import { sourceEntries } from "../lib/source-state.ts";
@@ -35,8 +37,10 @@ const ONE = "1001", TWO = "1002";
 const HAS = { [ONE]: { since: 150, clicks: 10, more: 5 }, [TWO]: { since: 10, clicks: 1, more: 2 } };
 /** Whose figures don't come, and "list" when there is nothing to pick from. `meanwhile`: what a person does while figures are being read, before any answer comes. */
 const down = new Set(); let meanwhile = null, c, saved;
+/** Instead of the products in HAS: the item ids on Google's list, and the clicks in its report by the id written there. Each has a problem and the first is not showing. `quiet`: nobody saw the account's products in the last 30 days. */
+let shop = null;
 
-const real = globalThis.fetch, refused = () => Response.json({ error: { message: "No answer." }, message: "No answer." }, { status: 503 }), items = (n, f) => Array.from({ length: n }, (_, i) => f(`item-${i}`, `Item ${i}`));
+const real = globalThis.fetch, refused = () => Response.json({ error: { message: "No answer." }, message: "No answer." }, { status: 503 });
 globalThis.fetch = async (url, init) => {
   const { hostname, href, pathname } = new URL(url), google = hostname === "merchantapi.googleapis.com", query = google ? JSON.parse(init.body ?? "{}").query : decodeURIComponent(href);
   if (!google && hostname !== "api.linkedin.com") throw new Error(`Nothing leaves this machine: ${hostname}`);
@@ -45,16 +49,17 @@ globalThis.fetch = async (url, init) => {
   if (/\/organizations\/\d+$/.test(pathname)) return Response.json({ localizedName: `Number ${pathname.split("/").pop()}` });
   const id = (google ? /accounts\/(\d+)\// : /organization%3A(\d+)/).exec(href)[1], has = HAS[id];
   // The products themselves: one more than Google has a status for
-  if (pathname.endsWith("/products")) return Response.json({ products: items(has.more + 1, (offerId, title) => ({ offerId, productAttributes: { title, link: `https://shop.example/${offerId}` } })) });
+  const ids = shop?.ids ?? Array.from({ length: has.more + 1 }, (_, i) => `item-${i}`), listed = ids.slice(0, -1);
+  if (pathname.endsWith("/products")) return Response.json({ products: ids.map((offerId, i) => ({ offerId, productAttributes: { title: `Item ${i}`, link: `https://shop.example/item-${i}` } })) });
   if (query === PRODUCT_ACCESS_QUERY) return Response.json({});
   await meanwhile?.();
   if (down.has(id)) return refused();
-  if (/FROM product_view/.test(query)) return Response.json({ results: items(has.more, (offerId, title) => ({ productView: { offerId, title, aggregatedReportingContextStatus: "ELIGIBLE", itemIssues: [] } })) });
-  if (/SELECT offer_id/.test(query)) return Response.json({ results: items(has.more, (offerId) => ({ productPerformanceView: { offerId, clicks: String(has.clicks), impressions: String(has.clicks * 10) } })) });
+  if (/FROM product_view/.test(query)) return Response.json({ results: listed.map((offerId, i) => ({ productView: { offerId, title: `Item ${i}`, aggregatedReportingContextStatus: shop && !i ? "NOT_ELIGIBLE_OR_DISAPPROVED" : "ELIGIBLE", itemIssues: shop ? [{ type: { code: "a_problem" } }] : [] } })) });
+  if (/SELECT offer_id/.test(query)) return Response.json({ results: Object.entries(shop?.report ?? Object.fromEntries(listed.map((x) => [x, has.clicks]))).map(([offerId, clicks]) => ({ productPerformanceView: { ...(offerId && { offerId }), clicks: String(clicks), impressions: String(clicks * 10) } })) });
   if (pathname.includes("networkSizes")) return Response.json({ firstDegreeSize: has.more });
   // Only the days that were asked for, as both of them do
   const [from, to] = google ? /'(\S+)' AND '(\S+)'/.exec(query).slice(1) : /start:(\d+),end:(\d+)/.exec(query).slice(1).map((ms, i) => new Date(Number(ms) - i).toISOString().slice(0, 10));
-  const days = Array.from({ length: has.since }, (_, i) => day(i + 1)).filter((d) => d >= from && d <= to);
+  const days = Array.from({ length: has.since }, (_, i) => day(i + 1)).filter((d) => d >= from && d <= to && !(shop?.quiet && d >= day(30)));
   return Response.json(google
     ? { results: days.map((d) => { const [year, month, date] = d.split("-").map(Number); return { productPerformanceView: { date: { year, month, day: date }, marketingMethod: "ORGANIC", clicks: String(has.clicks), impressions: String(has.clicks * 10) } }; }) }
     : { elements: days.map((d) => ({ timeRange: { start: Date.parse(d) }, totalShareStatistics: { clickCount: has.clicks, impressionCount: has.clicks * 10 } })) });
@@ -127,7 +132,7 @@ const KINDS = [
   },
   /** Linked to the first one and read, with nothing from before. */
   start: async () => {
-    down.clear(); meanwhile = null; await removeLink(c.id, k.provider);
+    down.clear(); meanwhile = shop = null; await removeLink(c.id, k.provider);
     for (const table of [k.table, ...(k.provider === "merchant" ? [merchantProducts] : [])]) await db.delete(table).where(of(table));
     await k.choose(ONE); await k.sync(c);
   },
@@ -257,6 +262,53 @@ test("products to improve: a check counts for its own account, and status and cl
   assert.deepEqual(await shown(), [0, { "Item 0": 1, "Item 1": 1, "Item 2": 0 }], "the old one had 10 clicks for the third");
   await k.choose(ONE);
   await assert.rejects(productsToImprove(c), /have not been checked yet/);
+});
+
+// ─── Whose clicks and views: the item ids in Google's report against those on its list ──
+const IDS = ["shopify_IN_1_1", "shopify_IN_1_2", "shopify_IN_2_1", "shopify_IN_3_1"], [A, B, C] = IDS, lower = (report) => Object.fromEntries(Object.entries(report).map(([id, clicks]) => [id.toLowerCase(), clicks]));
+const LEFT_OUT = " The order leaves them out.", NOT_SAID = "Google's report doesn't say which of these products got clicks: unknown, not 0.";
+/**
+ * After a product check: each product's clicks in the order of the list, what is stored for them, the ones that would be said to have no views in Shopping,
+ * and the problem products with their clicks. Every click comes with ten views. The status and the account's own totals are known each time.
+ */
+async function check(report, { ids = IDS, quiet = false } = {}) {
+  shop = { ids, report, quiet }; await checkGrowth(c);
+  const own = (clicks, views) => { assert.equal(views, clicks === null ? null : clicks * 10); return clicks; }, found = { issues: [], impressions: 500, clicks: 50, position: 4, queries: [] };
+  const x = await productsToImprove(c), m = await merchantCenter(c, { start: day(30), end: day(1) }), { rows } = await loadGrowth(c.id), stored = await db.select().from(merchantProducts).where(of(merchantProducts));
+  assert.deepEqual([x.totals.notShowing, m.products, m.current?.clicks ?? null], [1, { "Not showing": 1, Showing: ids.length - 2 }, quiet ? null : 300]);
+  return {
+    list: x.productsToImprove.map((p) => [p.product, own(p.shopping30d && p.shopping30d.clicks, p.shopping30d && p.shopping30d.impressions)]), notes: x.notes.filter((n) => /unknown/.test(n)),
+    stored: ids.slice(0, -1).map((id) => stored.find((p) => p.offerId === id)).map((p) => own(p.clicks30, p.impressions30)),
+    unseen: rows.filter((r) => productFindings(r.offers, found, null).some((f) => /no views in Shopping/.test(f.text))).map((r) => r.name),
+    worst: m.worstAffected.map((p) => [p.offerId, p.clicks30d]), why: m.worstAffectedNote,
+  };
+}
+test("products to improve: each product has its own clicks and views, whatever the capitals in Google's report", async () => {
+  await KINDS[0].start();
+  const report = { [A]: 1, [B]: 20, [C]: 300 }, same = await check(report);
+  assert.deepEqual(same, { list: [["Item 0", 1], ["Item 2", 300], ["Item 1", 20], ["Item 3", 0]], notes: [], stored: [1, 20, 300], unseen: ["Item 3"], worst: [[C, 300], [B, 20], [A, 1]], why: undefined });
+  assert.deepEqual(await check(lower(report)), same, "in lower case");
+  const without = await check(lower({ [A]: 1, [C]: 300, "an-item-since-removed": 20 }));
+  assert.deepEqual(without, { list: [["Item 0", 1], ["Item 2", 300], ["Item 1", 0], ["Item 3", 0]], notes: [], stored: [1, 0, 300], unseen: ["Item 1", "Item 3"], worst: [[C, 300], [A, 1], [B, 0]], why: undefined }, "no row while others match: a real 0");
+});
+test("products to improve: clicks and views are unknown, not 0, when Google's report has some but none for a product on the list", async () => {
+  await KINDS[0].start();
+  const all = (clicks) => ["Item 0", "Item 1", "Item 2", "Item 3"].map((name) => [name, clicks]);
+  for (const [what, report] of Object.entries({ "other ids": { "online:en:IN:1": 20, "online:en:IN:2": 300 }, "rows without an id": { "": 320 }, "no rows, and the account was seen": {} })) {
+    const { worst, ...x } = await check(report);
+    assert.deepEqual(x, { list: all(null), notes: [`Shopping clicks and views per product are unknown: Google's report and its product list have no item ID in common.${LEFT_OUT}`], stored: [null, null, null], unseen: [], why: NOT_SAID }, what);
+    assert.deepEqual(worst.toSorted(), [[A, null], [B, null], [C, null]], what);
+  }
+  await db.delete(merchantDaily).where(of(merchantDaily));
+  const quiet = await check({}, { quiet: true });
+  assert.deepEqual([quiet.list, quiet.stored, quiet.notes, quiet.why], [all(0), [0, 0, 0], [], undefined], "nobody saw one in these 30 days");
+});
+test("products to improve: two products whose ids differ only in capitals never get the same clicks and views", async () => {
+  await KINDS[0].start();
+  const ids = ["Item-a", "Item-A", C, "shopify_IN_3_1"], own = await check({ "Item-a": 20, "Item-A": 1, [C]: 300 }, { ids }), { worst, ...either } = await check(lower({ "Item-a": 21, [C]: 300 }), { ids });
+  assert.deepEqual([own.stored, own.notes, own.why], [[20, 1, 300], [], undefined], "the report has both");
+  assert.deepEqual(either, { list: [["Item 2", 300], ["Item 0", null], ["Item 1", null], ["Item 3", 0]], notes: [`Shopping clicks and views are unknown for items whose IDs differ only in capital letters: Google's report doesn't say which one it means.${LEFT_OUT}`], stored: [null, null, 300], unseen: ["Item 3"], why: NOT_SAID }, "one row can be for either of them");
+  assert.deepEqual([worst[0], worst.slice(1).toSorted()], [[C, 300], [["Item-A", null], ["Item-a", null]]], "unknown clicks come after known ones");
 });
 
 test("the card names the first day that was read", async () => {

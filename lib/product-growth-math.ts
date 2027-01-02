@@ -7,8 +7,9 @@ export type Offer = {
   offerId: string; language: string; feedLabel: string; dataSource: string;
   title: string; description: string; link: string;
   brand: string; color: string; size: string; material: string; gtin: boolean; image: string;
+  /** Null when the account was never read, or Google has none for this item yet. */
   status: string | null; issues: string[];
-  /** In Shopping, last 30 days. Null when the account was never read. */
+  /** In Shopping, last 30 days. Null when the account was never read, or Google's report doesn't say which are this item's. */
   clicks: number | null; impressions: number | null;
   /** Shopping ads, last 30 days. Null when Google Ads is not linked or could not be read. */
   ads: AdNumbers | null;
@@ -73,6 +74,9 @@ export function sumAds(offers: Offer[]): AdNumbers | null {
   return a.length ? a.reduce((s, x) => ({ spend: s.spend + x.spend, clicks: s.clicks + x.clicks, conversions: s.conversions + x.conversions, value: s.value + x.value }), { spend: 0, clicks: 0, conversions: 0, value: 0 }) : null;
 }
 
+/** Clicks and views in Shopping for all items of one product. Null when one item's are unknown: the others alone are not the total. */
+export const sumViews = (offers: Pick<Offer, "clicks" | "impressions">[]) => offers.reduce<{ clicks: number; impressions: number } | null>((s, o) => (s && o.clicks !== null && o.impressions !== null ? { clicks: s.clicks + o.clicks, impressions: s.impressions + o.impressions } : null), { clicks: 0, impressions: 0 });
+
 /** Everything worth doing for one product, most urgent first. */
 export function productFindings(offers: Offer[], seo: SeoSide | null, avgCost: number | null, currency = "INR"): Finding[] {
   const out: Finding[] = [], add = (area: Finding["area"], text: string, fix: Finding["fix"] = "person") => out.push({ area, text, fix });
@@ -116,8 +120,8 @@ export const FILTERS: { key: Filter; label: string; test: (r: Pick<GrowthRow, "f
   { key: "titles", label: "Shopping title", test: (r) => r.findings.some((f) => f.area === "shopping" && f.fix === "hub") },
   { key: "pages", label: "Google text", test: (r) => r.findings.some((f) => f.area === "seo" && f.fix === "hub") },
 ];
-/** Nobody read the linked account yet: which products are showing and their Shopping clicks are unknown, not none. */
-export const isUnread = (rows: Pick<GrowthRow, "offers">[]) => rows.some((r) => r.offers.some((o) => o.clicks === null));
+/** Nobody read the linked account yet, so which products are showing is unknown, not none. Their clicks don't tell: those can be unknown in an account that was read. */
+export const isUnread = (rows: Pick<GrowthRow, "offers">[]) => rows.length > 0 && rows.every((r) => r.offers.every((o) => o.status === null));
 /** How many products each filter holds. Null for the products that are not showing when that is unknown. */
 export const filterCounts = (rows: GrowthRow[]) => Object.fromEntries(FILTERS.map((f) => [f.key, f.key === "blocked" && isUnread(rows) ? null : rows.filter(f.test).length])) as Record<Filter, number | null>;
 /** The two problems that cost sales or money now; everything else a person can do is a smaller tip. */

@@ -603,13 +603,14 @@ export async function merchantCenter(c: Client, a: { days?: number; start?: stri
   const link = await getLink(c.id, "merchant");
   if (!link?.config.accountId) throw new ToolError(`${c.name} has no Merchant Center linked (Client setup → Leads & listings).`);
   const r = range(a);
-  const s = await merchantSummary(link, r, { start: r.prevStart, end: r.prevEnd }), productsRead = !!link.lastSyncAt;
+  const s = await merchantSummary(link, r, { start: r.prevStart, end: r.prevEnd }), productsRead = !!link.lastSyncAt, worst = s.problemProducts.slice(0, 10);
   return {
     client: c.name, account: link.config.name, range: { start: r.start, end: r.end },
     ...linkedPeriods("Merchant Center", s, known({ cur: s.cur, prev: s.old }), link, r, ["clicks", "impressions"]),
     products: !productsRead ? null : Object.fromEntries(Object.entries(s.statuses).map(([k, v]) => [STATUS_LABEL[k] ?? k, v])),
     problems: !productsRead ? null : s.issues.slice(0, 15).map((i) => ({ problem: issueLabel(i.code), blocksProduct: i.severity === "DISAPPROVED", products: i.products })),
-    worstAffected: !productsRead ? null : s.problemProducts.slice(0, 10).map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
+    worstAffected: !productsRead ? null : worst.map((p) => ({ offerId: p.offerId, title: p.title, status: STATUS_LABEL[p.status ?? ""] ?? p.status, clicks30d: p.clicks30, issues: p.issues.map((i) => issueLabel(i.code)) })),
+    ...(productsRead && worst.some((p) => p.clicks30 === null) ? { worstAffectedNote: "Google's report doesn't say which of these products got clicks: unknown, not 0." } : {}),
   };
 }
 

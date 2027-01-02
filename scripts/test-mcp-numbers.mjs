@@ -307,10 +307,10 @@ test("report summaries: the AI is not told who wrote an answered review, and the
 /** An account or page linked for months and read every day, so for all of both periods. */
 const LINKED = { createdAt: new Date("2026-06-01T02:00:00Z"), lastSyncAt: new Date("2026-12-10T02:00:00Z"), lastError: null };
 const sold = (clicks, impressions) => ({ clicks, impressions, adClicks: 0, freeClicks: clicks, conversions: 0, conversionValue: 0 });
-async function merchant({ cur = sold(0, 0), old = sold(0, 0), statuses = {}, issues = [], ...link } = {}) {
-  const standIns = { "lib/merchant.ts": { merchantSummary: async () => ({ cur, old, statuses, issues, problemProducts: [] }), STATUS_LABEL: { ok: "Showing" }, issueLabel: (code) => code }, "lib/client-integrations.ts": { getLink: async () => ({ config: { accountId: "1", name: "Acme" }, ...LINKED, ...link }) } };
-  const { current, previous, change, dataNote, products, problems, worstAffected } = keep(await connector(standIns).merchantCenter(client(SHOP), NOW));
-  return { current, previous, change, dataNote, products, problems, worstAffected };
+async function merchant({ cur = sold(0, 0), old = sold(0, 0), statuses = {}, issues = [], problemProducts = [], ...link } = {}) {
+  const standIns = { "lib/merchant.ts": { merchantSummary: async () => ({ cur, old, statuses, issues, problemProducts }), STATUS_LABEL: { ok: "Showing" }, issueLabel: (code) => code }, "lib/client-integrations.ts": { getLink: async () => ({ config: { accountId: "1", name: "Acme" }, ...LINKED, ...link }) } };
+  const { current, previous, change, dataNote, products, problems, worstAffected, worstAffectedNote } = keep(await connector(standIns).merchantCenter(client(SHOP), NOW));
+  return { current, previous, change, dataNote, products, problems, worstAffected, ...(worstAffectedNote && { worstAffectedNote }) };
 }
 test("Merchant Center: no data is not 0 clicks, and products nobody read are not 0 products", async () => {
   const list = { products: { Showing: 12 }, problems: [], worstAffected: [] }, statuses = { ok: 12 };
@@ -320,6 +320,13 @@ test("Merchant Center: no data is not 0 clicks, and products nobody read are not
   assert.deepEqual((await merchant({ cur: sold(0, 900), old: sold(40, 800) })).change, { clicks: -100, impressions: 12.5 }, "shown without a click: a real 0");
   assert.deepEqual(await merchant({ lastSyncAt: null }), { current: null, previous: null, change: null, dataNote: rules.NOT_READ, products: null, problems: null, worstAffected: null });
   assert.deepEqual(await merchant({ lastError: "Sign in again." }), { current: null, previous: null, change: null, dataNote: `${rules.NO_DATA} The latest sync failed.`, products: {}, problems: [], worstAffected: [] }, "read before, and there were none");
+});
+test("Merchant Center: clicks that Google's report doesn't give a product are unknown, not 0", async () => {
+  const product = (clicks30) => ({ offerId: "a", title: "A product", status: "ok", clicks30, impressions30: clicks30, issues: [] }), ask = async (clicks, link) => { const x = await merchant({ problemProducts: clicks.map(product), ...link }); return [x.worstAffected?.map((p) => p.clicks30d), x.worstAffectedNote]; };
+  const note = "Google's report doesn't say which of these products got clicks: unknown, not 0.";
+  assert.deepEqual([await ask([3, 0]), await ask([3, null]), await ask([null])], [[[3, 0], undefined], [[3, null], note], [[null], note]]);
+  assert.deepEqual(await ask([...Array(10).fill(1), null]), [Array(10).fill(1), undefined], "only the ten that are listed");
+  assert.deepEqual(await ask([null], { lastSyncAt: null }), [undefined, undefined], "nobody read the account: that is said already");
 });
 
 const posted = (days, impressions, clicks) => ({ days, impressions, clicks, likes: 0, comments: 0, shares: 0 });
@@ -584,19 +591,19 @@ test("products: ad spend without sales is unknown until the ads are read", async
   assert.deepEqual([read.totals.adSpendWithoutSales, (await products(false)).totals.adSpendWithoutSales], [0, null]);
   assert.deepEqual(read.productsToImprove[0].freeGoogle28d, { clicks: 0, impressions: 4, position: null, dataNote: "Too little data" });
 });
-test("products: which ones are showing, and their Shopping clicks, are unknown until the linked Merchant Center was read", async () => {
-  const check = async (clicks) => {
-    const offer = { title: "A product", clicks, impressions: clicks, ads: null }, row = { url: "https://acme.test/p", name: "A product", offers: [offer], seo: null, findings: [{ area: "title", text: "Short title", fix: "hub" }], missingWords: [], score: 1, titleDraft: null, pageDrafts: [] };
+test("products: which ones are showing, and their Shopping clicks, are unknown until the linked Merchant Center was read, and clicks can be unknown after that", async () => {
+  const check = async (status, clicks) => {
+    const offer = { title: "A product", status, clicks, impressions: clicks, ads: null }, row = { url: "https://acme.test/p", name: "A product", offers: [offer], seo: null, findings: [{ area: "title", text: "Short title", fix: "hub" }], missingWords: [], score: 1, titleDraft: null, pageDrafts: [] };
     const x = keep(await connector({}, { "lib/product-growth.ts": { loadGrowth: async () => ({ at: "2026-12-10", products: 1, notes: [], adsRead: false, rows: [row] }), openRows: async () => [row] } }, "lib/mcp-growth.ts").productsToImprove(client(SHOP)));
     return [x.totals.notShowing, x.productsToImprove[0].shopping30d];
   };
-  assert.deepEqual([await check(0), await check(null)], [[0, { clicks: 0, impressions: 0 }], [null, null]]);
-  const page = async (clicks, show) => {
-    const offer = { title: "A product", clicks, impressions: clicks, ads: null }, row = { url: "https://acme.test/p", name: "A product", offers: [offer], findings: [] };
+  assert.deepEqual([await check("ELIGIBLE", 0), await check(null, null), await check("ELIGIBLE", null)], [[0, { clicks: 0, impressions: 0 }], [null, null], [0, null]]);
+  const page = async (status, clicks, show) => {
+    const offer = { title: "A product", status, clicks, impressions: clicks, ads: null }, row = { url: "https://acme.test/p", name: "A product", offers: [offer], findings: [] };
     return JSON.stringify(await hub({ "lib/client-integrations.ts": {}, "lib/auth.ts": { requireUser: async () => ({ role: "viewer" }) }, "lib/product-growth.ts": { loadGrowth: async () => ({ at: "2026-12-10", notes: [] }), openRows: async () => [row] }, ...Object.fromEntries(["components/client-link.tsx", "components/client-widgets.tsx", "components/ui.tsx", "app/(app)/ads/shopping-actions/actions.ts"].map((f) => [f, new Proxy({}, { get: (_, name) => String(name) })])) })("components/product-growth.tsx").ProductGrowth({ client: client(SHOP), show, limit: 10 }));
   };
-  assert.match(await page(0, "blocked"), /"Not showing"," ",\{[^}]*"children":"0"/); assert.match(await page(0, "blocked"), /Nothing left to do here/);
-  assert.match(await page(null, "blocked"), /"Not showing"," ",\{[^}]*"children":"–"/); assert.doesNotMatch(await page(null, "blocked"), /Nothing left to do here/);
+  for (const clicks of [0, null]) { const read = await page("ELIGIBLE", clicks, "blocked"); assert.match(read, /"Not showing"," ",\{[^}]*"children":"0"/); assert.match(read, /Nothing left to do here/); }
+  const unread = await page(null, null, "blocked"); assert.match(unread, /"Not showing"," ",\{[^}]*"children":"–"/); assert.doesNotMatch(unread, /Nothing left to do here/);
   const none = (link) => connector({ "lib/client-integrations.ts": { getLink: async () => link } }, { "lib/product-growth.ts": { loadGrowth: async () => null } }, "lib/mcp-growth.ts").productsToImprove(client(SHOP));
   await refused(none({ config: { accountId: "1" } }), /have not been checked yet/);
   await refused(none(null), /no Merchant Center linked/);

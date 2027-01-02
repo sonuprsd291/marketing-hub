@@ -1,8 +1,9 @@
 import "server-only";
-import { and, desc, eq, gte, lte, max, min, sql } from "drizzle-orm";
+import { and, eq, gte, lte, max, min, sql } from "drizzle-orm";
 import { db, merchantDaily, merchantProducts, type Client, type ClientIntegration } from "./db";
 import { getLink, markLinkSync } from "./client-integrations";
 import { merchantDailyResults, merchantProductClicks, merchantProductStatus } from "./integrations/google-merchant";
+import { viewsPerProduct } from "./merchant-views-rules";
 import { BACK_DAYS, linkDays, linkStart } from "./read-days-rules";
 
 /** Google Merchant Center for a client: Shopping clicks (ads vs free listings) and products with problems. */
@@ -27,12 +28,14 @@ export async function syncMerchant(c: Client): Promise<string | null> {
       merchantProductClicks(account, day(from30), day(end)),
     ]);
     const had = linkDays(link) ?? await storedDays(c.id, account);
+    // The account can have views in these days while the report per product names none for them.
+    const seen = daily.some((d) => d.date >= day(from30) && (d.clicks > 0 || d.impressions > 0)), views = viewsPerProduct(products.map((p) => p.offerId), clicks, seen);
     for (const d of daily) {
       await db.insert(merchantDaily).values({ clientId: c.id, accountId: account, ...d }).onConflictDoUpdate({ target: [merchantDaily.clientId, merchantDaily.accountId, merchantDaily.date], set: { clicks: d.clicks, impressions: d.impressions, adClicks: d.adClicks, freeClicks: d.freeClicks, conversions: d.conversions, conversionValue: d.conversionValue } });
     }
     await db.transaction(async (tx) => {
       await tx.delete(merchantProducts).where(and(eq(merchantProducts.clientId, c.id), eq(merchantProducts.accountId, account)));
-      const rows = products.map((p) => ({ clientId: c.id, accountId: account, ...p, title: p.title?.slice(0, 300) ?? null, clicks30: clicks.get(p.offerId)?.clicks ?? 0, impressions30: clicks.get(p.offerId)?.impressions ?? 0 }));
+      const rows = products.map((p) => ({ clientId: c.id, accountId: account, ...p, title: p.title?.slice(0, 300) ?? null, clicks30: views.get(p.offerId)?.clicks ?? null, impressions30: views.get(p.offerId)?.impressions ?? null }));
       for (let i = 0; i < rows.length; i += 300) { const chunk = rows.slice(i, i + 300); if (chunk.length) await tx.insert(merchantProducts).values(chunk).onConflictDoNothing(); }
     });
     await markLinkSync(c.id, "merchant", null, link, linkStart(had));
@@ -59,7 +62,7 @@ export async function merchantSummary(link: ClientIntegration, range: { start: s
   const [cur, old, statuses, problems] = await Promise.all([
     totals(range), totals(prev),
     db.select({ status: merchantProducts.status, n: sql<number>`count(*)::int` }).from(merchantProducts).where(own(merchantProducts)).groupBy(merchantProducts.status),
-    db.select().from(merchantProducts).where(and(own(merchantProducts), sql`jsonb_array_length(${merchantProducts.issues}) > 0`)).orderBy(desc(merchantProducts.clicks30), desc(merchantProducts.impressions30)).limit(5000),
+    db.select().from(merchantProducts).where(and(own(merchantProducts), sql`jsonb_array_length(${merchantProducts.issues}) > 0`)).orderBy(sql`${merchantProducts.clicks30} desc nulls last`, sql`${merchantProducts.impressions30} desc nulls last`).limit(5000),
   ]);
   // Most common problems first, with how many products each affects
   const counts = new Map<string, { code: string; severity: string; products: number }>();
