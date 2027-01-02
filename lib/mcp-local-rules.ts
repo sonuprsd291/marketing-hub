@@ -17,7 +17,8 @@ export function pickPlace<T extends Place>(places: T[], ref: string | undefined,
 }
 /** The reviewer's name leaves the Hub in no answer, also when a reply greets them by it. */
 export function hideName(text: string, name: string | null): string {
-  const words = (name ?? "").split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // Also the parts of a name written without spaces: "K.Ramesh" signs as Ramesh.
+  const words = [/\s+/, /[^\p{L}\p{M}]+/u].flatMap((between) => (name ?? "").split(between)).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return words.length ? text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join("|")})(?![\\p{L}\\p{N}])`, "giu"), "[name]").replace(/\[name\](?:\s+\[name\])+/g, "[name]") : text;
 }
 /** Typed services on top of the ones already there: a name that exists gets the new description, nothing is dropped. */

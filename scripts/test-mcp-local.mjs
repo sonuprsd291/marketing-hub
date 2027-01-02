@@ -12,6 +12,7 @@ test("a branch is named, never guessed", () => {
 test("a reviewer's name is hidden, other words stay", () => {
   assert.equal(hideName("Thank you, Asha! Glad ashan helped, asha.", "Asha Rao"), "Thank you, [name]! Glad ashan helped, [name].");
   assert.equal(hideName("Dear Asha Rao, thanks", "Asha Rao"), "Dear [name], thanks"); assert.equal(hideName("धन्यवाद राहुल जी", "राहुल"), "धन्यवाद [name] जी");
+  assert.equal(hideName("Good work. Ramesh", "K.Ramesh"), "Good work. [name]"); assert.equal(hideName("Good work. Asha", "asha.rao98"), "Good work. [name]");
   assert.equal(hideName("Thanks", null), "Thanks"); assert.equal(hideName("a (b", "("), "a (b");
 });
 test("typed services never drop one that is already there", () => {
