@@ -11,3 +11,9 @@ export function TickGroup({ label, children, className }: { label: ReactNode; ch
     {children}
   </div>;
 }
+
+/** A tick that brings up what belongs to it. While it is off, that isn't there and nothing in it is required. */
+export function TickMore({ label, children, ...input }: { label: ReactNode; name: string; defaultChecked?: boolean; children: ReactNode }) {
+  const [on, setOn] = useState(!!input.defaultChecked);
+  return <><label className="flex items-start gap-2"><input type="checkbox" className="mt-1" {...input} onChange={(e) => setOn(e.currentTarget.checked)} /><span>{label}</span></label>{on && children}</>;
+}

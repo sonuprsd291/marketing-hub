@@ -23,7 +23,8 @@ import { dismissedPages, saveDismissed } from "@/lib/refresh-dismissed";
 import { buildGmbDraft, buildRefreshDraft } from "@/lib/content-drafts";
 import { clientPage } from "@/lib/ctr-rewriter";
 import { analysePage, savedPageAnalysis, withAnalysis } from "@/lib/page-analysis";
-import { editorialError } from "@/lib/editorial-policy";
+import { AI_STOPPED, editorialError } from "@/lib/editorial-policy";
+import { topicFromIdea } from "@/lib/editorial";
 import { isGoogleReviewUrl } from "@/lib/review-rules";
 import { readBox, readForm } from "@/lib/form-text";
 const channelSchema=z.enum(["seo","paid","social"]);
@@ -152,7 +153,7 @@ export async function createRefreshDraft(fd:FormData) {
     if(picked&&!ready.suggestions.some(x=>!x.startsWith("Keep as is:")))throw new Error(picked.length?"The edits changed since this page was opened. Look at the list again, then create the draft.":"Tick at least one edit for the draft.");
     await buildRefreshDraft(c,current,ready);
     const n=ready.suggestions.filter(x=>!x.startsWith("Keep as is:")).length;message={ok:`The new text is written with ${picked?`the ${n} edit${n===1?"":"s"} you ticked`:"every suggested edit"}. Read it, then send it to Approvals.`};
-  }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError","SyntaxError"].includes(error.name)&&!error.message.startsWith("AI request failed")&&error.message!=="fetch failed"?errorText(error):editorialError(error).replace("Topic discovery could not finish.","The refreshed draft could not be created.")};}
+  }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError","SyntaxError"].includes(error.name)&&!error.message.startsWith("AI request failed")&&error.message!=="fetch failed"?errorText(error):editorialError(error).replace(AI_STOPPED,"The new text could not be written.")};}
   finish(fd,message);
 }
 
@@ -189,10 +190,16 @@ export async function approveSeoIdea(fd:FormData) {
     const {channel,c}=await context(fd),id=z.uuid().parse(field(fd,"id"));
     const idea=await db.query.contentIdeas.findFirst({where:and(eq(contentIdeas.id,id),eq(contentIdeas.clientId,c.id))});
     if(!idea||ideaChannel(idea)!==channel)throw new Error("Item not found for this client.");
-    const ok=channel==="social"?{}:await acceptIdea(idea,fd.get("acceptRules")==="1");
-    await db.update(contentIdeas).set({status:"approved",data:approvedData(idea.data,ok)}).where(eq(contentIdeas.id,id));
-    // Ideas with no tool of their own become a task the team works through in SEO ideas › To do.
-    dest=seoToolLink(idea)?.href??(channel==="seo"?`/seo/opportunities?client=${c.id}&state=approved`:null);
+    const accept=fd.get("acceptRules")==="1",ok=channel==="social"?{}:await acceptIdea(idea,accept);
+    if(channel==="seo"&&(idea.type==="blog"||idea.data.tool==="article")){
+      // An idea for an article lives on in New articles: as a topic, or as the text it holds already.
+      const made=await topicFromIdea(c,id,accept);
+      dest=`/seo/article-drafting?client=${c.id}&article=${made}#article-${made}`;
+    }else{
+      await db.update(contentIdeas).set({status:"approved",data:approvedData(idea.data,ok)}).where(eq(contentIdeas.id,id));
+      // Ideas with no tool of their own become a task the team works through in SEO ideas › To do.
+      dest=seoToolLink(idea)?.href??(channel==="seo"?`/seo/opportunities?client=${c.id}&state=approved`:null);
+    }
     message={ok:"Approved."};
   }catch(error){message={error:errorText(error)};}
   if(dest&&!message.error)redirect(dest);

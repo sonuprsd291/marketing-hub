@@ -127,15 +127,15 @@ export function adviceFor(c: AdviceClient): Advice {
     if (d?.verdict === "keep") return null;
     if (d?.verdict === "exclude") return { kind: "excluded", what: normKw(k), text: `“${k}” is excluded in this client's Keyword Review${d.reason && d.reason in EXCLUDE_REASON_LABEL ? ` (${EXCLUDE_REASON_LABEL[d.reason as ExcludeReason].toLowerCase()})` : ""}.` };
     const b = rule(k) ?? all(k);
-    return b ? { kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : b.reason === "avoid_list" ? "never_say" : "excluded", what: b.rule, text: `“${k}”: ${b.why}` } : null;
+    return b ? { kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : b.reason === "avoid_list" ? "never_say" : "excluded", what: b.rule, text: b.why.startsWith(`“${k}”`) ? b.why : `“${k}”: ${b.why}` } : null;
   };
   const pageFor = (k: string) => { const d = decided.get(normKw(k)); return d?.verdict === "keep" ? d.page : null; };
   const said = (line: string, short: boolean, context = ""): AdviceHit[] => {
     const out: AdviceHit[] = [];
     if (!DENIES.test(line)) {
-      const b = (short ? all : spoken)(line);
-      // A title that is itself a keyword a person kept is fine.
-      if (b && decided.get(normKw(line))?.verdict !== "keep") out.push({ kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : "never_say", what: b.rule, text: `${b.why} Found in “${cut(line)}”.` });
+      // A title that is itself a keyword a person kept is fine. Every rule a line breaks is named, so one that somebody accepted never hides another.
+      const broken = short ? all : spoken, named = new Set<string>();
+      if (decided.get(normKw(line))?.verdict !== "keep") for (let b = broken(line); b && named.size < 4; b = broken(line, named)) { named.add(b.rule); out.push({ kind: b.reason === "competitor" ? "competitor" : b.reason === "not_sold" ? "not_sold" : "never_say", what: b.rule, text: `${b.why} Found in “${cut(line)}”.` }); }
       for (const x of sayings) if (x.re.test(line)) out.push({ kind: "never_say", what: x.what, text: `${x.text} Found in “${cut(line)}”.` });
       for (const x of noProof) if (x.re.test(line)) out.push({ kind: "proof", what: x.what, text: `Mentions ${x.what}, but the client profile has none. Found in “${cut(line)}”.` });
     }

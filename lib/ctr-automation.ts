@@ -11,7 +11,7 @@ import {advanceChanges} from './autopilot-advance';
 import {safeFetch} from './safe-fetch';
 import {and,eq,gte,lt} from 'drizzle-orm';
 import {db,clients,contentIdeas,ctrAutomations,ctrAutoRuns,type Client} from './db';
-import {automationDue,editorialError,localDay,shiftDay} from './editorial-policy';
+import {AI_STOPPED,automationDue,editorialError,localDay,shiftDay} from './editorial-policy';
 import {seoForRange} from './range-details';
 import {seoChecks} from './opportunity-rules';
 import {clientImpressionAnomaly} from './seo-anomaly-db';
@@ -88,7 +88,7 @@ export async function runCtrAutomation(now=new Date()){
     return {generated:1,errors:[] as string[]};
    }catch(e){
     const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',CTR_BREAKS_RULES:'Every title the AI wrote broke this client\'s own rules. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page and fits the client\'s rules, so no safe target keyword was found. Choose one yourself in Titles & descriptions. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
-    const msg=e instanceof Error&&known[e.message]?known[e.message]:editorialError(e).replace('Topic discovery could not finish.','CTR suggestions could not be created.');
+    const msg=e instanceof Error&&known[e.message]?known[e.message]:editorialError(e).replace(AI_STOPPED,'New titles and descriptions could not be written.');
     await db.update(ctrAutoRuns).set({status:'error',error:msg}).where(eq(ctrAutoRuns.id,run.id));
     return {generated:0,errors:[`${client.name}: ${msg}`]};
    }

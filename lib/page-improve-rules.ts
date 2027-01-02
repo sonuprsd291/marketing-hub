@@ -92,7 +92,7 @@ export function improvementPlan(x: ImproveInput): ImproveStep[] {
     if (c && !c.inHeadings) reasons.push("No section heading covers it.");
     if (c && !c.inBody) reasons.push("The text doesn't mention it.");
     if ((weak || (at ?? 0) > 10) && !textWaits) out.push({ id: "keyword", priority: (at ?? 0) > 3 && weak ? "high" : "medium", title: `Make the page clearly about “${kw}”`, why: [...reasons, "Use it in the main heading or opening line, in one section heading, and where it fits in the text."], action: "refresh" });
-    if (x.homepage && (at ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a page of its own for “${kw}”`, why: ["The homepage ranks for this search but can't cover it in depth. A service, product or article page usually ranks better."], action: "link", href: tool("article-drafting"), label: "Open New articles" });
+    if (x.homepage && (at ?? 0) > 15) out.push({ id: "dedicated", priority: "medium", title: `Consider a page of its own for “${kw}”`, why: ["The homepage ranks for this search but can't cover it in depth. A service, product or article page usually ranks better."], action: "link", href: tool("article-drafting", `&keyword=${encodeURIComponent(kw)}`), label: "Open New articles" });
   }
 
   // The text: what is missing, and clicks the page lost on its own.

@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const load=(file,mocks={})=>{mocks={...adviceStub(),...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,URL,URLSearchParams,Intl});return exports;};
+const load=(file,mocks={})=>{mocks={...adviceStub(),...mocks};const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:id=>id in mocks?mocks[id]:require(id),Date,Map,Set,URL,URLSearchParams,Intl,Error});return exports;};
 const policy=load('lib/editorial-policy.ts',{'./ctr-helpers':require('../lib/ctr-helpers.ts')});
 test('editorial weeks and scheduled dates respect client timezone and reject invalid or nonexistent local dates',()=>{
  assert.equal(policy.localDay(new Date('2026-11-17T20:00Z'),'Asia/Kolkata'),'2026-11-18');
@@ -36,7 +36,9 @@ const clients=fields('clients',['id','active']);
 const entries=fields('entries',['id','clientId','status','updatedAt','scheduledAt']);
 const configs=fields('configs',['enabled','clientId']);
 const sites=fields('sites',['clientId','provider']);
-function harness({failAI=false,failDelivery=false,enabled=false,autoDeliver=false,drafts=[],covered=false}={}){
+/** The website never answered; `refusal` is a clear no. */
+class Unconfirmed extends Error{}
+function harness({failAI=false,failDelivery=false,refusal='',enabled=false,autoDeliver=false,drafts=[],covered=false}={}){
  const prompts=[];
  const store={clients:[{id:'client-a',name:'Brand A',website:'https://brand.example',active:true,gscSiteUrl:'sc-domain:brand.example'}],entries:[],configs:[],sites:[{clientId:'client-a',provider:'wordpress',data:{}}]};
  if(enabled)store.configs.push({clientId:'client-a',enabled:true,days:[3],time:'09:00',timezone:'Asia/Kolkata',enabledAt:new Date('2026-11-17'),deliver:autoDeliver,provider:'wordpress',focus:'Useful product guides'});
@@ -56,7 +58,7 @@ function harness({failAI=false,failDelivery=false,enabled=false,autoDeliver=fals
  transaction:async fn=>fn(db),
  };
  const article=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\n## Practical guidance\n[Products](https://brand.example/products) [Wrong](https://other.example/page)';
- const service=load('lib/editorial.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./target-keywords':{targetKeywords:async()=>[]},'./target-keywords-math':require('../lib/target-keywords-math.ts'),'./settings':{getSetting:async()=>null},'./seo-autopilot-policy':{autopilotKey:(id)=>'k'+id,parseAutopilot:()=>({modes:{articles:{approve:false,live:false}}})},'./sitemap':{fetchSitemapUrls:async()=>[],rankLinkCandidates:(u)=>u,tokens:(s)=>String(s).split(/[^a-z0-9]+/i).filter(Boolean)},'./integrations/google':{gscQuery:async()=>[]},'./cannibalization':{findCoverage:()=>covered?{page:'https://brand.example/old',query:'keyword',position:8,impressions:40,source:'search'}:null,coveredQueries:()=>[]},'./ctr-automation':{runCtrAutomation:async()=>({generated:0,errors:[]})},'./content-overlap':{contentMatches:()=>[]},'./published-content':{publishedInventory:async()=>({articles:[],complete:true,sources:[]})},'./editorial-duplicates':{assessTopics:async ts=>ts.map(()=>({complete:true,intentChecked:true,matches:[]})),checkArticle:async()=>({review:{complete:true,intentChecked:true,matches:[]},inventory:{articles:[]}}),assertArticleClear:()=>{}},'drizzle-orm':ops,'./db':{db,clients,editorialEntries:entries,editorialAutomations:configs,siteConnections:sites},'./ai':{brandContext:c=>c.name,aiJson:async(system,input)=>{aiCalls++;prompts.push(JSON.parse(input));if(failAI)throw new Error('Model offline');if(system.includes('strategist'))return{topics:[{title:'Useful keyword guide',keywords:['keyword'],brief:'A useful, factual guide to the products.',reason:'Matches a supplied Search Console query.',query:'keyword'}]};return {title:'Useful keyword guide',seoTitle:'Useful keyword guide for your business',metaDescription:'A practical guide to choosing products with clear, factual information and useful tips for your everyday business needs and goals.',slug:'keyword-guide',article:drafts.length?drafts.shift():article};}},'./range-details':{seoForRange:async()=>({data:{keywords:[{query:'keyword',clicks:12,impressions:500,position:9}],pages:[{page:'https://brand.example/products',clicks:10,impressions:200}]},error:null})},'./article-html':load('lib/article-html.ts'),'./site-connections':{sendArticle:async(client,provider,payload)=>{deliveries++;assert.equal(client,'client-a');assert.equal(provider,'wordpress');assert.equal(payload.publish,false);assert.match(payload.html,/<a href="https:\/\/brand.example\/products"/);if(failDelivery)throw new Error('Timeout after POST');return{id:'remote-1',url:'https://brand.example/wp-admin/post.php?post=1',status:'draft'};}},'./editorial-policy':policy});
+ const service=load('lib/editorial.ts',{'server-only':{},'./ai-learning':{learnedContext:async()=>''},'./target-keywords':{targetKeywords:async()=>[]},'./target-keywords-math':require('../lib/target-keywords-math.ts'),'./settings':{getSetting:async()=>null},'./seo-autopilot-policy':{autopilotKey:(id)=>'k'+id,parseAutopilot:()=>({modes:{articles:{approve:false,live:false}}})},'./sitemap':{fetchSitemapUrls:async()=>[],rankLinkCandidates:(u)=>u,tokens:(s)=>String(s).split(/[^a-z0-9]+/i).filter(Boolean)},'./integrations/google':{gscQuery:async()=>[]},'./cannibalization':{findCoverage:()=>covered?{page:'https://brand.example/old',query:'keyword',position:8,impressions:40,source:'search'}:null,coveredQueries:()=>[]},'./ctr-automation':{runCtrAutomation:async()=>({generated:0,errors:[]})},'./content-overlap':{contentMatches:()=>[]},'./article-view-rules':require('../lib/article-view-rules.ts'),'./format':require('../lib/format.ts'),'./onpage/live-rules':require('../lib/onpage/live-rules.ts'),'./published-content':{publishedInventory:async()=>({articles:[],complete:true,sources:[]})},'./editorial-duplicates':{assessTopics:async ts=>ts.map(()=>({complete:true,intentChecked:true,matches:[]})),checkArticle:async()=>({review:{complete:true,intentChecked:true,matches:[]},inventory:{articles:[]}}),assertArticleClear:()=>{}},'drizzle-orm':ops,'./db':{db,clients,editorialEntries:entries,editorialAutomations:configs,siteConnections:sites},'./ai':{brandContext:c=>c.name,aiJson:async(system,input)=>{aiCalls++;prompts.push(JSON.parse(input));if(failAI)throw new Error('Model offline');if(system.includes('strategist'))return{topics:[{title:'Useful keyword guide',keywords:['keyword'],brief:'A useful, factual guide to the products.',reason:'Matches a supplied Search Console query.',query:'keyword'}]};return {title:'Useful keyword guide',seoTitle:'Useful keyword guide for your business',metaDescription:'A practical guide to choosing products with clear, factual information and useful tips for your everyday business needs and goals.',slug:'keyword-guide',article:drafts.length?drafts.shift():article};}},'./range-details':{seoForRange:async()=>({data:{keywords:[{query:'keyword',clicks:12,impressions:500,position:9}],pages:[{page:'https://brand.example/products',clicks:10,impressions:200}]},error:null})},'./article-html':load('lib/article-html.ts'),'./site-connections':{Unconfirmed,sendArticle:async(client,provider,payload)=>{deliveries++;assert.equal(client,'client-a');assert.equal(provider,'wordpress');assert.equal(payload.publish,false);assert.match(payload.html,/<a href="https:\/\/brand.example\/products"/);if(failDelivery)throw new Unconfirmed('No answer after POST');if(refusal)throw new Error(refusal);return{id:'remote-1',url:'https://brand.example/wp-admin/post.php?post=1',status:'draft'};}},'./editorial-policy':policy});
  return {store,service,prompts,counts:()=>({aiCalls,deliveries})};
 }
 test('generation is atomically claimed, retains source evidence and removes invented links',async()=>{
@@ -65,7 +67,7 @@ test('generation is atomically claimed, retains source evidence and removes inve
  const results=await Promise.allSettled([h.service.generateEditorial(entry.id,'client-a'),h.service.generateEditorial(entry.id,'client-a')]);
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(h.counts().aiCalls,2);
  const saved=h.store.entries[0];assert.equal(saved.status,'review');assert.match(saved.article,/Products/);assert.doesNotMatch(saved.article,/other.example/);assert.equal(saved.data.slug,'keyword-guide');
- await assert.rejects(h.service.generateEditorial(entry.id,'client-b'),/already processing/);
+ await assert.rejects(h.service.generateEditorial(entry.id,'client-b'),/ARTICLE_BUSY/);
 });
 test('a short first draft goes to the corrective pass instead of failing',async()=>{
  const full=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\n[Products](https://brand.example/products)';
@@ -104,7 +106,12 @@ test('AI failure preserves saved copy and leaves explicit retry state',async()=>
 test('concurrent delivery creates one draft; ambiguous delivery pauses and never retries automatically',async()=>{
  const h=harness({failDelivery:true});const entry={id:'entry',clientId:'client-a',status:'scheduled',title:'Article',article:'[Products](https://brand.example/products)',keywords:[],data:{},provider:'wordpress',updatedAt:new Date()};h.store.entries.push(entry);
  await Promise.all([h.service.deliverEditorial({...entry}),h.service.deliverEditorial({...entry})]);
- assert.equal(h.counts().deliveries,1);assert.equal(entry.status,'needs_review');await h.service.deliverEditorial(entry);assert.equal(h.counts().deliveries,1);
+ assert.equal(h.counts().deliveries,1);assert.equal(entry.status,'needs_review');await h.service.deliverEditorial(entry);assert.equal(h.counts().deliveries,1);assert.match(entry.error,/did not confirm/);
+});
+test('a clear no from the website brings the article back with the reason, and it can be sent again',async()=>{
+ const h=harness({refusal:'[wordpress] 401: {"code":"rest_cannot_create","message":"Sorry, you are not allowed to create posts as this user."}'});const entry={id:'entry',clientId:'client-a',status:'scheduled',title:'Article',article:'[Products](https://brand.example/products)',keywords:[],data:{},provider:'wordpress',scheduledAt:new Date(),updatedAt:new Date()};h.store.entries.push(entry);
+ assert.equal(await h.service.deliverEditorial({...entry}),false);assert.equal(entry.status,'review');assert.equal(entry.scheduledAt,null);assert.match(entry.error,/^Not sent\. .*not allowed to create posts/);assert.doesNotMatch(entry.error,/rest_cannot_create|\{/);
+ entry.status='scheduled';await h.service.deliverEditorial({...entry});assert.equal(h.counts().deliveries,2);
 });
 test('disabled automation does no AI or website work',async()=>{
  const h=harness();const result=await h.service.runEditorial(new Date('2026-11-18T04:00Z'));assert.equal(result.status,'success');assert.deepEqual(h.counts(),{aiCalls:0,deliveries:0});
@@ -120,25 +127,24 @@ test('explicitly enabled auto-delivery creates one website draft and records its
 test('an article with unchecked [VERIFY]/[ADD] facts is never delivered, even with auto-delivery on',async()=>{
  const marked=('Useful keyword product guidance with 12 verified facts and a 3 week lead time. ').repeat(130)+'\n\nMinimum order is [VERIFY: 500 units] and lead time [ADD: lead time].\n\n[Products](https://brand.example/products)';
  const h=harness({enabled:true,autoDeliver:true,drafts:[marked]});const now=new Date('2026-11-18T04:00Z');await h.service.runEditorial(now);await h.service.runEditorial(now);
- assert.equal(h.counts().deliveries,0);assert.equal(h.store.entries[0].status,'needs_review');assert.match(h.store.entries[0].error,/2 facts still need checking/);
+ assert.equal(h.counts().deliveries,0);assert.equal(h.store.entries[0].status,'review','back with the articles to read, where the facts can be filled in');assert.match(h.store.entries[0].error,/2 facts still to fill in/);
  assert.deepEqual([...policy.unfilledMarkers('a [VERIFY] b [ADD: x] c [verify: y] [Products](u)')],['[VERIFY]','[ADD: x]','[verify: y]']);
 });
 test('discovery diagnostics distinguish timeouts and malformed JSON without exposing provider bodies',()=>{
  assert.match(policy.editorialError({name:'TimeoutError'}),/took too long/);
- assert.match(policy.editorialError({name:'ZodError',message:'private prompt'}),/unexpected response format/);
+ assert.match(policy.editorialError({name:'ZodError',message:'private prompt'}),/could not read/);
  assert.match(policy.editorialError({message:'AI_OUTPUT_TRUNCATED'}),/stopped before/);
  assert.doesNotMatch(policy.editorialError({message:'AI request failed: 401 token=secret'}),/secret|token=/);
 });
-test('saving an article preserves its body while redirecting back to its editor tab',async()=>{
+test('saving an article preserves its body and opens the same article again',async()=>{
  const clientId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';let saved;
  const row={id,clientId,status:'review',article:'Old body',data:{},title:'Test title'};
  const actions=load('app/(app)/seo/article-actions/actions.ts',{
- '@/lib/editorial-duplicates':{},'@/lib/published-content':{},'drizzle-orm':{and:()=>true,eq:()=>true,inArray:()=>true},
+ '@/lib/editorial-duplicates':{},'@/lib/published-content':{},'drizzle-orm':{and:()=>true,eq:()=>true,inArray:()=>true,isNull:()=>true,sql:()=>true},
  'next/navigation':{redirect:url=>{throw new Error('NEXT_REDIRECT '+url);}},'next/cache':{revalidatePath:()=>{}},
- '@/lib/db':{clients:{id:'id'},contentIdeas:{},editorialAutomations:{},editorialEntries:{id:'id',clientId:'clientId',status:'status'},db:{query:{clients:{findFirst:async()=>({id:clientId})},editorialEntries:{findFirst:async()=>row}},update:()=>({set:value=>({where:async()=>{saved=value;}})})}},
- '@/lib/auth':{requirePermission:async()=>({role:'owner'})},'@/lib/editorial':{},'@/lib/editorial-policy':policy,
+ '@/lib/db':{clients:{id:'id'},contentIdeas:{},editorialAutomations:{},editorialEntries:{id:'id',clientId:'clientId',status:'status'},db:{query:{clients:{findFirst:async()=>({id:clientId})},editorialEntries:{findFirst:async()=>row}},update:()=>({set:value=>({where:()=>({returning:async()=>{saved=value;return [{...row,...value}];}})})})}},
+ '@/lib/auth':{requirePermission:async()=>({role:'owner'})},'@/lib/editorial':{thisWeek:()=>'2026-11-16'},'@/lib/editorial-policy':policy,'@/lib/article-view-rules':require('../lib/article-view-rules.ts'),'@/lib/form-text':require('../lib/form-text.ts'),'@/lib/format':require('../lib/format.ts'),'@/lib/refresh-list-rules':require('../lib/refresh-list-rules.ts'),'@/lib/client-questions':{},
  });
- const fd=new FormData();fd.set('clientId',clientId);fd.set('id',id);fd.set('title','A useful saved article');fd.set('article','## My article\n\nThe complete edited body must be saved.');fd.set('week','2026-11-16');fd.set('view','drafts');
- await assert.rejects(actions.saveEditorialArticle(fd),/NEXT_REDIRECT.*view=drafts.*article=bbbbbbbb/);
+ const fd=new FormData();fd.set('clientId',clientId);fd.set('id',id);fd.set('title','A useful saved article');fd.set('article','## My article\n\nThe complete edited body must be saved.');await assert.rejects(actions.saveEditorialArticle(fd),/NEXT_REDIRECT.*ok=Saved.*article=bbbbbbbb.*#article-bbbbbbbb/);
  assert.equal(saved.article,'## My article\n\nThe complete edited body must be saved.');assert.equal(saved.status,'review');
 });

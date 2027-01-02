@@ -13,6 +13,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Never reached the other side, so nothing was made there. */
+const NEVER_SENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+/** A request that was sent, and nobody knows whether it was carried out: no answer in time, the line broke, or the server failed halfway. */
+export function noClearAnswer(e: unknown): boolean {
+  if (e instanceof ApiError) return e.status >= 500;
+  const x = e as { name?: string; message?: string; cause?: { code?: string } } | null;
+  if (x?.name === "TimeoutError" || x?.name === "AbortError") return true;
+  return x?.name === "TypeError" && /fetch failed|terminated|network/i.test(x.message ?? "") && !NEVER_SENT.has(x.cause?.code ?? "");
+}
+
 export async function jsonFetch<T>(
   service: string,
   url: string,

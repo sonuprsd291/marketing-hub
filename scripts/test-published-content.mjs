@@ -5,7 +5,7 @@ const overlap=load('lib/content-overlap.ts');
 const article={id:'one',title:'Choosing PLA water bottles for hotels',url:'https://brand.example/blog/pla-hotels',body:('PLA water packaging guidance for hotels. ').repeat(100),keywords:['PLA'],publishedAt:'2026-10-01'};
 test('title normalization and substantial matching article text flag duplicates',()=>{
  assert.equal(overlap.contentMatches('Choosing PLA Water Bottles for Hotels',[], '',[article])[0].level,'duplicate');
- assert.equal(overlap.contentMatches('A completely different title',[],article.body,[article])[0].reason,'Substantial matching article text');
+ assert.equal(overlap.contentMatches('A completely different title',[],article.body,[article])[0].reason,'Mostly the same text');
  assert.equal(overlap.contentMatches('How to service a laptop battery',[], '',[article]).length,0);
  assert.equal(overlap.plainText('<script>bad()</script><h2>Water &amp; hotels</h2>'),'Water & hotels');
 });
@@ -41,7 +41,7 @@ test('quoting a small existing passage inside a substantially new article does n
  const matches=overlap.contentMatches('An entirely new question',[],unique+' '+fresh,[{...article,body:unique}]);assert.ok(!matches.some(m=>m.level==='duplicate'));
 });
 test('the shared website exporter blocks overlapping legacy drafts before any website write',async()=>{
- let writes=0;const api=load('lib/site-connections.ts',{'./article-seo':load('lib/article-seo.ts'),'server-only':{},'./editorial-duplicates':{checkArticle:async()=>({review:{matches:[{url:article.url}]}}),assertArticleClear:()=>{throw Error('EXISTING_ARTICLE_OVERLAP');}},'./editorial-policy':{editorialError:()=> 'Existing published article overlap. Use a refresh brief.'},'drizzle-orm':{eq:()=>true,and:()=>true},'./db':{clients:{id:'id'},db:{query:{clients:{findFirst:async()=>({id:'client-a'})}}}},'./site-health-rules':load('lib/site-health-rules.ts'),'./secret-box':{},'./integrations/shopify':{},'./integrations/wordpress':{wordpressClient:()=>({createPost:async()=>{writes++;}})},'./dates':{},'./jobs/sync':{}});
+ let writes=0;const api=load('lib/site-connections.ts',{'./article-seo':load('lib/article-seo.ts'),'server-only':{},'./editorial-duplicates':{checkArticle:async()=>({review:{matches:[{url:article.url}]}}),assertArticleClear:()=>{throw Error('EXISTING_ARTICLE_OVERLAP');}},'./editorial-policy':{editorialError:()=> 'Existing published article overlap. Use a refresh brief.'},'drizzle-orm':{eq:()=>true,and:()=>true},'./db':{clients:{id:'id'},db:{query:{clients:{findFirst:async()=>({id:'client-a'})}}}},'./site-health-rules':load('lib/site-health-rules.ts'),'./secret-box':{},'./integrations/shopify':{},'./integrations/http':{},'./integrations/wordpress':{wordpressClient:()=>({createPost:async()=>{writes++;}})},'./dates':{},'./jobs/sync':{}});
  await assert.rejects(api.sendArticle('client-a','wordpress',{title:article.title,html:'copy'}),/Existing published article/);assert.equal(writes,0);
 });
 test('intent review includes relevant passages from deep inside a published article',()=>{

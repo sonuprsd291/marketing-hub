@@ -1,7 +1,7 @@
 /** Internal links: the numbers match the list, a dismissed or rejected link can come back, and a link that couldn't be placed is never lost. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { all, draw, load, parts, real, texts, words } from "./fixtures/screen.mjs";
+import { all, draw, load, parts, real, words } from "./fixtures/screen.mjs";
 
 const view = real("lib/link-view-rules.ts"), math = real("lib/internal-links-math.ts"), SITE = "https://leafyard.example";
 const idea = (n, source, target, more = {}) => ({ id: `id${n}`, source: SITE + source, target: SITE + target, anchor: "garden care", snippet: `Sentence ${n} about garden care in spring.`, at: `Sentence ${n} about `.length, by: "map", sells: true, why: "Main page for this keyword in your keyword map", position: 4, impressions: 90, score: 90, ...more });

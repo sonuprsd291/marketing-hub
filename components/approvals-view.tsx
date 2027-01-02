@@ -2,6 +2,7 @@ import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import Link from "@/components/client-link";
 import { articleProblems, changeProblems, ideaProblems } from "@/lib/advice";
 import { articleToHtml } from "@/lib/article-html";
+import { openFactsText } from "@/lib/article-view-rules";
 import { db, clients, contentIdeas, editorialEntries, seoChanges } from "@/lib/db";
 import { listChanges, refreshRoutes } from "@/lib/onpage/changes";
 import { waitingSince } from "@/lib/onpage/approval-rules";
@@ -28,6 +29,8 @@ const KIND: Record<ApprovalKind, { label: string; href: string; edit: string; th
   page: { label: "New local page", href: "/local?part=pages", edit: "Edit in Branch & city pages" },
 };
 const DAY = 864e5;
+/** Where it is edited. An article opens itself there. */
+const editHref = (href: string, i: { id: string; kind: ApprovalKind; source: "idea" | "article"; clientId: string }) => `${href}${href.includes("?") ? "&" : "?"}client=${i.clientId}${i.kind === "article" ? `&${i.source === "article" ? "article" : "brief"}=${i.id}#article-${i.id}` : ""}`;
 
 /** Everything prepared for the website that waits for a yes. `only="google"`: the posts the autopilot wrote for the Google profile. */
 export async function ApprovalsView({ searchParams, only }: { searchParams: SP; only: "website" | "google" }) {
@@ -59,10 +62,11 @@ export async function ApprovalsView({ searchParams, only }: { searchParams: SP; 
     {items.length > 0 && <Card title={google ? "Posts for the Google profile" : "Articles and new pages"} className="mb-6"><div className="change-stack">
       {items.map((i) => {
         const row = i.source === "idea" ? idea.get(i.id) : null, art = i.source === "article" ? article.get(i.id) : null, k = KIND[i.kind], bad = i.source === "article" ? articleBad.get(i.id) : ideaBad.get(i.id);
-        const text = art?.article ?? String(row?.data.article ?? row?.brief ?? ""), variants = (row?.data.variants ?? []) as { title: string; description: string; angle?: string }[], meta = (art?.data ?? row?.data ?? {}) as { seoTitle?: string; metaDescription?: string };
-        return <div key={`${i.source}:${i.id}`} className="space-y-3">
+        const text = art?.article ?? String(row?.data.article ?? row?.brief ?? ""), facts = art && openFactsText(art), variants = (row?.data.variants ?? []) as { title: string; description: string; angle?: string }[], meta = (art?.data ?? row?.data ?? {}) as { seoTitle?: string; metaDescription?: string };
+        return <div key={`${i.source}:${i.id}`} id={`draft-${i.id}`} className="section-anchor space-y-3">
           <div><h3 className="text-sm font-semibold">{i.title}</h3><p className="text-xs text-slate-500">{client ? "" : `${i.clientName} · `}{k.label}{i.automated ? " by the autopilot" : ""}, {waitingSince(i.createdAt)}</p></div>
-          {art?.error && <p className="text-sm text-red-700">{art.error}</p>}
+          {art?.error && art.error !== facts && <p className="text-sm text-red-700">{art.error}</p>}
+          {facts && <p className="text-sm text-amber-700">{facts}</p>}
           {i.kind === "ctr" && variants.length > 0 ? <div className="grid gap-2 md:grid-cols-3">{variants.map((v, n) => <form key={n} action={approveDraft} className="change-box">
             {hid(i.id)}<input type="hidden" name="variant" value={n} />
             <div className="change-side">Option {n + 1}{n === 0 ? ", recommended" : ""}{v.angle ? ` · ${v.angle}` : ""}</div><p className="font-semibold">{v.title}</p><p>{v.description}</p>
@@ -72,9 +76,9 @@ export async function ApprovalsView({ searchParams, only }: { searchParams: SP; 
           {i.kind === "ctr" || i.kind === "refresh" || i.kind === "technical" ? <RuleProblems hits={bad} /> : null}
           <div className="flex flex-wrap items-end gap-2">
             {i.kind === "article" && art && <>
-              <form action={approveArticle} className={bad ? "w-full" : ""}>{hid(i.id)}<RuleProblems hits={bad} accept /><div className="flex flex-wrap gap-2">
+              {facts ? <Link href={editHref(k.href, i)} className="btn-primary btn-sm">Fill them in</Link> : <form action={approveArticle} className={bad ? "w-full" : ""}>{hid(i.id)}<RuleProblems hits={bad} accept /><div className="flex flex-wrap gap-2">
                 <SubmitButton name="publish" value="1" className="btn-primary btn-sm" permission="publish_content" pendingText="Publishing…" confirm="Publish this article on the website now?">Approve &amp; publish</SubmitButton>
-                <SubmitButton name="publish" value="0" className="btn btn-sm" permission="publish_content" pendingText="Sending…">Send as website draft</SubmitButton></div></form>
+                <SubmitButton name="publish" value="0" className="btn btn-sm" permission="publish_content" pendingText="Sending…">Send as website draft</SubmitButton></div></form>}
               <form action={rejectArticle}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>
             </>}
             {i.kind === "refresh" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn-primary btn-sm" pendingText="Preparing…">Review as page update</SubmitButton></form>}
@@ -82,7 +86,7 @@ export async function ApprovalsView({ searchParams, only }: { searchParams: SP; 
             {i.kind === "technical" && <form action={approveDraft}>{hid(i.id)}<SubmitButton className="btn-primary btn-sm" pendingText="Approving…">Approve</SubmitButton></form>}
             {i.kind === "page" && <form action={approveDraft} className={bad ? "w-full" : ""}>{hid(i.id)}<RuleProblems hits={bad} accept /><SubmitButton className="btn-primary btn-sm" permission="publish_content" pendingText="Sending…">Send as website draft</SubmitButton></form>}
             {i.source === "idea" && <form action={rejectDraft}>{hid(i.id)}<SubmitButton className="btn btn-sm" pendingText="…">Reject</SubmitButton></form>}
-            <Link href={`${k.href}${k.href.includes("?") ? "&" : "?"}client=${i.clientId}`} className="btn btn-sm">{k.edit}</Link>
+            {!facts && <Link href={editHref(k.href, i)} className="btn btn-sm">{k.edit}</Link>}
           </div>
           {k.then && <p className="text-sm text-slate-500">{k.then}</p>}
         </div>;

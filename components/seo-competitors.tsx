@@ -43,7 +43,7 @@ export async function SeoCompetitors({ searchParams }: { searchParams: SP }) {
   const sites: (Competitor & { prevShare: number | null })[] = d.competitors.slice(0, SITES); if (mine && !sites.some((x) => x.isClient)) sites.push({ ...mine, prevShare: d.prevClientShare });
   const live = new Map(d.snapshot.map((k) => [k.keyword, k.results.find((r) => sameSite(r.domain, d.host))]));
   /** The client's page for a keyword: the one Google shows, else the one approved in Keyword Review. Without either a page has to be planned first. */
-  const work = (keyword: string) => { const page = live.get(keyword)?.url ?? advice?.pageFor(keyword) ?? null; return page ? { href: `/seo/page-improve?${new URLSearchParams({ page, keyword })}`, label: "Open your page", page } : { href: "/seo/content", label: "Plan a page", page: null }; };
+  const work = (keyword: string) => { const page = live.get(keyword)?.url ?? advice?.pageFor(keyword) ?? null; return page ? { href: `/seo/page-improve?${new URLSearchParams({ page, keyword })}`, label: "Open your page", page } : { href: `/seo/content?${new URLSearchParams({ keyword })}`, label: "Plan a page", page: null }; };
   const todo = first && work(first.keyword);
   return <>{header}
     {first && todo && <NextStepCard title={gapTitle(first)} action={<Link href={todo.href} className="btn-primary">{todo.label}</Link>}>{first.searches ? `${volumeLabel(first.searches)} searches a month. ` : ""}{todo.page ? `See what ${path(todo.page)} is missing beside theirs.` : "No page of this website is meant for it yet."}{first.leaderUrl ? <> <a href={first.leaderUrl} target="_blank" rel="noreferrer" className="underline">Look at their page</a></> : null}</NextStepCard>}

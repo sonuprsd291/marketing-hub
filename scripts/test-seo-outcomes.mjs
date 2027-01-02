@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canMeasure, judgeDetail, judgeOutcome, measuredResult, outcomeWindows } from "../lib/seo-outcome-math.ts";
+import { judgeDetail, judgeOutcome, outcomeWindows } from "../lib/seo-outcome-math.ts";
 const s = (clicks, impressions, ctr, position = 8) => ({ clicks, impressions, ctr, position });
 test("ctr fix judged on CTR when the ranking held", () => {
   assert.equal(judgeOutcome("ctr_fix", s(30, 3000, 1), s(60, 3000, 2)), "improved");

@@ -69,7 +69,7 @@ function PageJob({ c, here, hidden, job }: Forms & { job: Job }) {
   const write = <form action={createRefreshDraft} id={form}>{fields}{(analysis || own.length > 0) && <input type="hidden" name="choose" value="1" />}<input type="hidden" name="kind" value="refresh" /><SubmitButton className={analysis ? "btn-primary" : "btn"} pendingText={WRITING}>Write the new text</SubmitButton></form>;
   const body = <div className="space-y-4 text-sm">
     <p className="text-slate-600">{item ? `${figures(item)} · ` : ""}<a href={page} target="_blank" rel="noreferrer" className="link">Open the page</a> · <Link href={workbench(c, page)} className="link">Everything about it</Link></p>
-    {note && <p><strong>{askedWhere(note)}:</strong> {askedFor(note)}</p>}
+    {note && <p>{askedWhere(note)}. What was asked for is the first edit below.</p>}
     {note && item && <p>{whyShort(item)}.</p>}
     {item?.target && <p>It holds {item.target.main ? "a main" : "a tracked"} keyword: “{item.target.keyword}”.</p>}
     {(item?.lowRate || snippet.length > 0) && <p>{[item?.lowRate, ...snippet].filter(Boolean).join(" ")} <Link href={`/seo/ctr-rewriter?${new URLSearchParams({ client: c.id, page })}`} className="link">Write a new title and description</Link></p>}

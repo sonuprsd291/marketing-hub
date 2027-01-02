@@ -196,15 +196,16 @@ test("find a keyword: too few views, not found, not checked and not connected ar
 
 // ─── Topics, ideas, links and ads ───────────────────────
 test("article topics: the search behind a topic", async () => {
-  const entries = ROWS.slice(0, 3).map((query) => ({ id: query.query, title: query.query, status: "topic", weekStart: "2026-11-30", keywords: [], data: { source: "ai", evidence: { period: { start: "2026-11-01", end: "2026-11-30" }, query } } }));
+  const at = new Date("2026-12-01T06:00:00Z"), entries = ROWS.slice(0, 3).map((query) => ({ id: query.query, title: `About ${query.query}`, status: "topic", article: "", brief: "", error: null, keywords: [], scheduledAt: null, occurrence: null, createdAt: at, updatedAt: at, data: { source: "ai", evidence: { period: { start: "2026-11-01", end: "2026-11-30" }, query } } }));
   const list = (rows) => { const q = Object.assign(Promise.resolve(rows), { from: () => q, where: () => q, orderBy: () => q, limit: () => q }); return q; };
   const { ArticleWorkspace } = load("components/article-workspace.tsx", {
-    "@/lib/db": { editorialEntries: { entries: true }, editorialAutomations: {}, contentIdeas: {}, siteConnections: {}, siteContentSnapshots: {}, jobRuns: {}, db: { query: { editorialAutomations: { findFirst: async () => undefined } }, select: () => ({ from: (t) => list(t.entries ? entries : []) }) } },
-    "@/lib/queries": { findClient: async () => acme, selectedClientId: async () => "c1", one: (v) => v }, "@/lib/editorial-policy": { localDay: () => "2026-12-01", monday: () => "2026-11-30", shiftDay: () => "2026-12-07", WEEKDAYS: [], articleChecks: () => [] },
-    "@/lib/advice": { articleProblems: async () => new Map() }, "@/lib/seo-pages": { SEO_PAGE: {} }, "date-fns-tz": { formatInTimeZone: () => "" }, "./ui": { Card: "section", Badge: "b" },
+    "@/lib/db": { editorialEntries: { entries: true }, editorialAutomations: {}, contentIdeas: {}, siteConnections: {}, siteContentSnapshots: {}, pageStats: {}, jobRuns: {}, db: { query: { editorialAutomations: { findFirst: async () => undefined } }, select: (pick) => ({ from: (t) => list(t.entries && !pick ? entries : []) }) } },
+    "@/lib/queries": { findClient: async () => acme, selectedClientId: async () => "c1", one: (v) => v }, "@/lib/editorial-policy": require("../lib/editorial-policy.ts"), "@/lib/article-view-rules": require("../lib/article-view-rules.ts"), "@/lib/content-overlap": require("../lib/content-overlap.ts"), "@/lib/idea-queue-rules": ideaRules, "@/lib/dates": dates, "@/lib/seo-autopilot-policy": require("../lib/seo-autopilot-policy.ts"),
+    "@/lib/settings": { getSetting: async () => null, isConfigured: { ai: async () => true } }, "@/lib/advice": { articleProblems: async () => new Map(), ideaProblems: async () => new Map() }, "@/lib/seo-pages": { SEO_PAGE: {} }, "./ui": { Card: "section", Badge: "b", Fold: "details", NextStepCard: "aside" },
   });
-  const said = texts(await draw(ArticleWorkspace({ searchParams: {} })), "section").flatMap((t) => t.match(/\d+ impressions · \d+ clicks · avg\. position (Too little data|[\d.]+|—)/)?.[0] ?? []);
-  assert.deepEqual(said, ["400 impressions · 30 clicks · avg. position 8.2", "10 impressions · 0 clicks · avg. position 12.0", "6 impressions · 1 clicks · avg. position Too little data"]);
+  const screen = await draw(ArticleWorkspace({ searchParams: {} })), said = texts(screen, "details").flatMap((t) => t.match(/“seen [^”]+” was shown .*?(position [\d.]+|for a position)\./)?.[0] ?? []);
+  assert.deepEqual(said, ["“seen often” was shown 400 times in Google and clicked 30 times, at position 8.2.", "“seen ten times” was shown 10 times in Google and clicked 0 times, at position 12.0.", "“seen six times” was shown 6 times in Google and clicked 1 time. Too little data for a position."]);
+  assert.equal(all(screen, "aside")[0].props.title, "Write “About seen often”", "the most shown search comes first");
 });
 test("ideas: why one comes first", () => {
   const why = (x) => impactOf({ type: "channel_opportunity", keywords: [], data: { channel: "seo", tool: "ctr", page: "https://acme.example/a" } }, { ...NO_FACTS, pages: new Map([["acme.example/a", { ...x, prevClicks: 90 }]]) }).why;

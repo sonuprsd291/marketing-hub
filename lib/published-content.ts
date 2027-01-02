@@ -18,7 +18,7 @@ export async function publishedInventory(c:Client,force=false):Promise<Inventory
  articles=raw.map(a=>({...a,title:plainText(a.title),body:plainText(a.body)})).filter(a=>{try{const u=new URL(a.url);return u.protocol==='https:'&&!u.username&&!u.password;}catch{return false;}});
  if(articles.length!==raw.length||JSON.stringify(articles).length>15000000)throw new Error('Inventory incomplete or too large.');
  complete=true;
- }catch{error=target.provider==='public_wordpress'?'Public WordPress articles could not be read. Connect this client’s WordPress or Shopify website to enable the published-content check.':'Could not read all published articles. Check the website connection and read-content permissions, then refresh. You can keep writing; review the finished draft before publishing.';}
+ }catch{error=target.provider==='public_wordpress'?'The articles on the website could not be read from outside. Connect the website in the client settings.':'The articles on the website could not be read. Check its connection in the client settings: the user there must be allowed to read posts.';}
  const value={clientId:c.id,provider:target.provider,siteUrl:target.siteUrl,articles,complete,error,checkedAt:new Date()};
  await db.insert(siteContentSnapshots).values(value).onConflictDoUpdate({target:[siteContentSnapshots.clientId,siteContentSnapshots.provider],set:value});return value;
  }));

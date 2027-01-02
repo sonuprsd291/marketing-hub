@@ -122,8 +122,8 @@ export function offerMatch(f: FilterInput & { areas: string[]; segments: string[
   return (keyword) => { const kw = wordsOf(keyword); return kw.some((w) => offers.has(w)) && kw.every((w) => known.has(w) || PLAIN_WORDS.has(w) || !isRealKeyword(w)); };
 }
 
-/** Why the client's profile rules a keyword out, or null. Built once per client, then asked per keyword. */
-export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock | null {
+/** Why the client's profile rules a keyword out, or null. Built once per client, then asked per keyword. `except`: rules already named, to hear the next one. */
+export function profileFilter(f: FilterInput): (keyword: string, except?: Set<string>) => ProfileBlock | null {
   const avoid = readAvoid(f).active;
   const own = new Set(wordsOf([f.profile?.offerings, f.profile?.keywords, ...f.services].filter(Boolean).join(" ")));
   // "bottle manufacturers" is never sold, but "paper bottle manufacturers" looks for the client's own paper bottles.
@@ -140,13 +140,13 @@ export function profileFilter(f: FilterInput): (keyword: string) => ProfileBlock
     }
     return false;
   };
-  return (keyword) => {
+  return (keyword, except) => {
     const raw = plain(keyword).split(" ").filter(Boolean), kw = raw.map(singular);
-    const brand = brands.find((b) => namesBrand(raw, b));
+    const brand = brands.find((b) => !except?.has(b) && namesBrand(raw, b));
     if (brand) return { reason: "competitor", why: `Names “${brand}”, a competitor in the client profile.`, rule: brand };
     // "paper cups vs plastic cups" compares with what isn't sold or said: a buyer still choosing.
     const compares = raw.some((w) => /^(vs|versus|alternatives?|instead|replacement|difference|compared?|comparison)$/.test(w));
-    const hit = avoid.find((t) => !compares && hasTerm(kw, t.words) && !ownProduct(kw, t.words));
+    const hit = avoid.find((t) => !compares && !except?.has(t.term) && hasTerm(kw, t.words) && !ownProduct(kw, t.words));
     if (!hit) return null;
     return { reason: hit.reason, why: hit.reason === "not_sold" ? `“${hit.term}” is on the profile's never-sell list.` : `“${hit.term}” is on the profile's never-say list.`, rule: hit.term };
   };

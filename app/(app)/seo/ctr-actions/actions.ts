@@ -1,9 +1,9 @@
 'use server';
 import {and,eq} from 'drizzle-orm';import {z} from 'zod';import {redirect} from 'next/navigation';import {revalidatePath} from 'next/cache';
-import {db,clients,contentIdeas,ctrAutomations} from '@/lib/db';import {requirePermission} from '@/lib/auth';import {writeCtrVariants} from '@/lib/ctr-rewriter';import {BoxProblem,readBox} from '@/lib/form-text';import {readPageSnippet} from '@/lib/ctr-automation';import {keywordIn} from '@/lib/ctr-helpers';import {adviceOf} from '@/lib/advice';import {snippetHits} from '@/lib/advice-rules';import {selectedRange,rangeQuery} from '@/lib/date-range';import {editorialError,zone,scheduledInstant} from '@/lib/editorial-policy';
+import {db,clients,contentIdeas,ctrAutomations} from '@/lib/db';import {requirePermission} from '@/lib/auth';import {writeCtrVariants} from '@/lib/ctr-rewriter';import {BoxProblem,readBox} from '@/lib/form-text';import {readPageSnippet} from '@/lib/ctr-automation';import {keywordIn} from '@/lib/ctr-helpers';import {adviceOf} from '@/lib/advice';import {snippetHits} from '@/lib/advice-rules';import {selectedRange,rangeQuery} from '@/lib/date-range';import {AI_STOPPED,editorialError,zone,scheduledInstant} from '@/lib/editorial-policy';
 const field=(fd:FormData,k:string)=>String(fd.get(k)??'').trim();
 async function client(fd:FormData){await requirePermission('edit_content');const id=z.uuid().parse(field(fd,'clientId'));const c=await db.query.clients.findFirst({where:eq(clients.id,id)});if(!c)throw new Error('Client not found.');return c;}
-const ctrError=(e:unknown)=>{const m=editorialError(e);return m.startsWith('Topic discovery')?'The title and description options could not be created. Nothing was saved. Retry, or check the AI connection in Settings → AI.':m;};
+const ctrError=(e:unknown)=>editorialError(e).replace(AI_STOPPED,'New titles and descriptions could not be written.');
 function finish(fd:FormData,text:string,error=false):never{const p=rangeQuery(Object.fromEntries([...fd].map(([k,v])=>[k,String(v)])));p.set('client',field(fd,'clientId'));p.set(error?'error':'ok',text);revalidatePath('/seo/ctr-rewriter');redirect('/seo/ctr-rewriter?'+p);}
 export async function generateCtrRewrite(fd:FormData){const c=await client(fd);try{
  // Blank fields are filled from the live page, so only the target keyword is really required.
@@ -45,4 +45,4 @@ export async function saveCtrAutomation(fd:FormData){await requirePermission('ru
  const previous=await db.query.ctrAutomations.findFirst({where:eq(ctrAutomations.clientId,c.id)});
  const config={enabled,days,time,timezone,pagesPerRun,enabledAt:previous?.enabled&&enabled?previous.enabledAt:new Date(),updatedAt:new Date()};
  await db.insert(ctrAutomations).values({clientId:c.id,...config}).onConflictDoUpdate({target:ctrAutomations.clientId,set:config});
- }catch(e){finish(fd,e instanceof Error&&!(e.name==='ZodError')?e.message:'Check the schedule values.',true);}finish(fd,'CTR automation saved. It creates review-only suggestions; nothing changes on your website.');}
+ }catch(e){finish(fd,e instanceof Error&&!(e.name==='ZodError')?e.message:'Check the schedule values.',true);}finish(fd,'Saved. The new titles wait in Approvals. Nothing changes on the website without a yes.');}

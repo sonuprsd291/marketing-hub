@@ -42,7 +42,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
   const drawer = useRef<HTMLElement>(null);
   // Menus that open from a button close on a click elsewhere or Escape, like every other dropdown.
   useEffect(() => {
-    const MENUS = ".row-menu[open],.map-more[open],.task-filter[open],.report-new[open],.studio-date[open],.custom-date-panel[open]";
+    const MENUS = ".row-menu[open],.map-more[open],.task-filter[open],.report-new[open],.custom-date-panel[open]";
     const away = (event: PointerEvent) => {
       const target = event.target as Element;
       if (target.closest(".dbs-select-popover")) return;

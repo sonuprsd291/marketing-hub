@@ -7,7 +7,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db, clients, contentIdeas } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
-import { getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
+import { Unconfirmed, getConnections, sendArticle, sendPageDraft } from "@/lib/site-connections";
+import { openFactsText } from "@/lib/article-view-rules";
+import { NOT_CONFIRMED, notSentText } from "@/lib/editorial";
 import { assertPageReady, localPageText } from "@/lib/local-pages";
 import { articleToHtml } from "@/lib/article-html";
 import { submitSitemapToGoogle, submitUrlsToBing } from "@/lib/tech-fix";
@@ -131,21 +133,25 @@ export async function approveArticle(fd: FormData) {
     const id = z.uuid().parse(field(fd, "id")), publish = field(fd, "publish") === "1";
     const entry = await db.query.editorialEntries.findFirst({ where: eq(editorialEntries.id, id) });
     if (!entry || entry.status !== "review" || !entry.article.trim()) throw new Error("This article is no longer waiting for approval.");
+    const open = openFactsText(entry);
+    if (open) throw new Error(`Not sent. ${open}`);
     const broken = fd.get("acceptRules") === "1" ? null : (await articleProblems([entry])).get(entry.id);
     if (broken) throw new Error(`Not sent: this breaks the client's rules. ${broken[0].text} Change the article, or tick “Approve anyway”.`);
     const conns = (await getConnections(entry.clientId)).filter((c) => c.provider === "wordpress" || c.provider === "shopify");
     const conn = conns.find((c) => c.provider === entry.provider) ?? conns.find((c) => c.provider === "wordpress") ?? conns[0];
-    if (!conn) throw new Error("Connect this client's WordPress or Shopify site first (Clients > Edit).");
+    if (!conn) throw new Error("This client's website is not connected. Connect it in the client settings, or copy the article from New articles.");
     const provider = conn.provider === "shopify" ? "shopify" : "wordpress";
     const [claimed] = await db.update(editorialEntries).set({ status: "delivering", updatedAt: new Date() }).where(and(eq(editorialEntries.id, id), eq(editorialEntries.status, "review"))).returning();
     if (!claimed) throw new Error("This article is already being sent.");
     try {
       const res = await sendArticle(entry.clientId, provider, { title: entry.title, html: articleToHtml(entry.article), summary: String(entry.data.metaDescription ?? ""), seoTitle: String(entry.data.seoTitle ?? ""), metaDescription: String(entry.data.metaDescription ?? ""), slug: String(entry.data.slug ?? ""), tags: entry.keywords, publish, blogId: entry.blogId ?? undefined, brief: entry.brief });
       await db.update(editorialEntries).set({ status: "delivered", provider, error: null, data: { ...entry.data, remote: { ...res, provider, published: publish, at: new Date().toISOString() } }, updatedAt: new Date() }).where(eq(editorialEntries.id, id));
-      msg = { ok: `${publish ? "Approved and published on the website." : "Approved and created as a website draft. Publish it from the website when ready."} ${res.seo}` };
+      msg = { ok: `${publish ? "Approved and published on the website." : "Approved and sent to the website as a draft. Publish it there when it is ready."} ${res.seo}` };
     } catch (e) {
-      await db.update(editorialEntries).set({ status: "review", error: text(e), updatedAt: new Date() }).where(eq(editorialEntries.id, id));
-      throw e;
+      // Nobody can know whether it arrived: somebody looks first, otherwise a second click makes a second copy.
+      const lost = e instanceof Unconfirmed, why = lost ? NOT_CONFIRMED : notSentText(e);
+      await db.update(editorialEntries).set({ status: lost ? "needs_review" : "review", error: why, updatedAt: new Date() }).where(eq(editorialEntries.id, id));
+      throw new Error(lost ? "The website did not confirm that it got this article. Look there first, then say in New articles whether it arrived." : why);
     }
   } catch (e) { msg = { error: text(e) }; }
   done(msg);
@@ -156,5 +162,5 @@ export async function rejectArticle(fd: FormData) {
   setBack(fd);
   const id = z.uuid().parse(field(fd, "id"));
   const [row] = await db.update(editorialEntries).set({ status: "archived", updatedAt: new Date() }).where(and(eq(editorialEntries.id, id), eq(editorialEntries.status, "review"))).returning();
-  done(row ? { ok: "Article archived. Nothing was sent to the website." } : { error: "This article is no longer waiting for approval." });
+  done(row ? { ok: "Put away. Nothing was sent to the website. You can bring it back in New articles." } : { error: "This article is no longer waiting for approval." });
 }
