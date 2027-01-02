@@ -4,6 +4,7 @@
  */
 import type { LeadRow } from "./crm-attribution-math";
 import type { Totals } from "./metrics";
+import { unreadDays, type ReadDays } from "./read-days-rules";
 import { known } from "./report-data-rules";
 
 export type SuiteAdsKey = { hash: string; approve: boolean; createdAt: string };
@@ -48,6 +49,21 @@ export function platformFigures(now: Totals, prev: Totals, campaigns: number) {
   const { now: hasData, before: hadData } = known({ cur: now, prev });
   if (!hasData && !hadData && !campaigns) return null;
   return { spend: r2(now.spend), prevSpend: r2(prev.spend), clicks: now.clicks, impressions: now.impressions, leads: r2(now.leads), hasData, hadData };
+}
+
+/** The client's linked CRM: the days it was read for, or null when nobody has read it yet. */
+export type CrmLink = { days: ReadDays | null };
+/** How many of the days behind a count the CRM was read for. `from` and `to`: the first and the last day that was read, null when it never was. */
+export type CrmDays = { read: "all" | "some" | "none"; from: string | null; to: string | null };
+/**
+ * One CRM count, and whether the CRM was read for the days it covers: the days asked for, or a campaign's own. The count stays a number, as in platformFigures().
+ * Null means that no CRM is linked, and nothing else. With one, `crmDays.read` says what the count is worth. "all": it is complete, so 0 is a real 0. "some": leads can be
+ * missing. "none": unknown, not 0. Leads stored from days this link was not read for (a CRM that was linked again) are known all the same, so that is "some".
+ */
+export function crmFigures(count: CrmCount, range: Window, crm: CrmLink | null, today?: string): { crm: CrmCount | null; crmDays: CrmDays | null } {
+  if (!crm) return { crm: null, crmDays: null };
+  const gap = crm.days ? unreadDays(range, crm.days, today) : { early: true, late: true, none: true };
+  return { crm: count, crmDays: { read: gap.none && !count.leads ? "none" : gap.early || gap.late ? "some" : "all", from: crm.days?.from ?? null, to: crm.days?.to ?? null } };
 }
 
 const lc = (s: string | null) => (s ?? "").trim().toLowerCase();
