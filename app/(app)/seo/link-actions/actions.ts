@@ -42,7 +42,7 @@ export async function sendLinksToApprovals(fd: FormData) {
   let msg: { ok?: string; error?: string };
   try {
     const r = await sendLinks(c, ids(fd));
-    msg = { ok: `Sent to To approve: ${r.auto ? `${r.auto} page${r.auto === 1 ? "" : "s"} that go live through the plugin` : ""}${r.auto && r.manual ? " and " : ""}${r.manual ? `${r.manual} manual task${r.manual === 1 ? "" : "s"}` : ""}.${r.notes.length ? ` ${r.notes[0]}` : ""}` };
+    msg = { ok: `Sent to Approvals: ${r.auto ? `${r.auto} page${r.auto === 1 ? "" : "s"} that go live through the plugin` : ""}${r.auto && r.manual ? " and " : ""}${r.manual ? `${r.manual} manual task${r.manual === 1 ? "" : "s"}` : ""}.${r.notes.length ? ` ${r.notes[0]}` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg, fd);
 }

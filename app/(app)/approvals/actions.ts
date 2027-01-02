@@ -64,17 +64,17 @@ export async function approveDraft(fd: FormData) {
     }
     if (kind === "refresh") {
       await proposeRefresh(idea.id);
-      done({ ok: "The refreshed page is now in On-page changes above, with before and after. Approve it there to update the live page." });
+      done({ ok: "It is in Website changes above now, with before and after. Approve it there to put it live." });
     }
     if (kind === "ctr") {
       const v = ((idea.data.variants ?? []) as { title: string; description: string }[])[Number(field(fd, "variant") || 0)];
-      if (!v) throw new Error("This rewrite has no options. Open the CTR Rewriter to create them.");
+      if (!v) throw new Error("This rewrite has no options. Open Titles & descriptions to write them.");
       const page = String(idea.data.page ?? "");
       let n = 0; const notes: string[] = [];
-      for (const [f, value] of [["title", v.title], ["meta", v.description]] as const) { try { await proposeChange({ clientId: idea.clientId, url: page, field: f, after: value, reason: `CTR Rewriter: chosen option for “${String(idea.data.targetKeyword ?? "")}”.`, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); } }
+      for (const [f, value] of [["title", v.title], ["meta", v.description]] as const) { try { await proposeChange({ clientId: idea.clientId, url: page, field: f, after: value, reason: `Chosen in Approvals${idea.data.targetKeyword ? ` for “${String(idea.data.targetKeyword)}”` : ""}.`, source: "ctr", sourceId: idea.id }); n++; } catch (e) { notes.push(text(e)); } }
       if (!n) throw new Error(notes[0] ?? "Nothing to send.");
       await db.update(contentIdeas).set({ status: "approved", data: { ...idea.data, selected: { ...v, index: Number(field(fd, "variant") || 0), reviewedAt: new Date().toISOString() }, sentToApprovalsAt: new Date().toISOString() } }).where(eq(contentIdeas.id, idea.id));
-      done({ ok: "The new title and description are in On-page changes above. Approve them there to put them live." });
+      done({ ok: "The new title and description are in Website changes above. Approve them there to put them live." });
     }
     let sentTo: Record<string, unknown> | undefined;
     if (kind === "article") {

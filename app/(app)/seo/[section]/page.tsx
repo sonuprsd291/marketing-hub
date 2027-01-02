@@ -9,7 +9,7 @@ import {ProductSeo} from "@/components/product-seo";
 import {TechnicalSeo} from "@/components/technical-seo";
 import {IndexCoverage} from "@/components/index-coverage";
 import {MissingImages} from "@/components/missing-images";
-import {OnpageChanges} from "@/components/onpage-page";
+import {ChangeHistory} from "@/components/change-history";
 import {SeoQueuePage} from "@/components/seo-queue";
 import {SeoInsightsPage} from "@/components/seo-insights";
 import {SeoCompetitors} from "@/components/seo-competitors";
@@ -51,7 +51,7 @@ export default async function ChannelSection({params,searchParams}:{params:Promi
  if(section==="ai-search")return <SopAiSearch searchParams={searchParams}/>;
  if(section==="schema")return <SopSchema searchParams={searchParams}/>;
  if(section==="missing-images")return <MissingImages searchParams={searchParams}/>;
- if(section==="changes")return <OnpageChanges searchParams={searchParams}/>;
+ if(section==="changes")return <ChangeHistory searchParams={searchParams}/>;
  if(section==="approvals")redirect(websiteApprovalsRedirect(await searchParams));
  if(section==="gmb")redirect(movedHref("/local",await searchParams));
  // Keyword ideas is part of Keyword research; the SEO report is part of Clicks from Google.

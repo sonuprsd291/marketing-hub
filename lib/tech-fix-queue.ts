@@ -12,7 +12,7 @@ import { targetsFirst, pageLevel } from "./target-keywords-math";
 
 /**
  * Automatic fixes: one small batch of one problem type at a time (fix-batch-rules), worked through by the background worker
- * every 15 minutes. Results follow the Technical fixes autopilot switches (wait in To approve, auto-approve, or auto go-live).
+ * every 15 minutes. Results follow the Technical fixes autopilot switches (wait in Approvals, auto-approve, or auto go-live).
  */
 const key = (clientId: string) => `tech_fix_queue:${clientId}`;
 export async function fixQueue(clientId: string): Promise<string[]> { try { const v = JSON.parse((await getSetting(key(clientId))) ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } }

@@ -6,6 +6,7 @@ import {plainUrl} from './spam-rules';
 import {targetKeywords} from './target-keywords';
 import {targetLevel,pageLevel} from './target-keywords-math';
 import {proposeChange} from './onpage/changes';
+import {extractField} from './onpage/verify';
 import {advanceChanges} from './autopilot-advance';
 import {safeFetch} from './safe-fetch';
 import {and,eq,gte,lt} from 'drizzle-orm';
@@ -27,8 +28,7 @@ export async function readPageSnippet(c:Pick<Client,'website'|'gscSiteUrl'>,page
  if(!res.ok)throw new Error('PAGE_UNREADABLE');
  clientPage(c,res.url);
  const html=(await res.text()).slice(0,400000);
- const title=decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1]??'');
- const description=decode(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i.exec(html)?.[1]??/<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i.exec(html)?.[1]??'');
+ const title=extractField(html,'title')??'',description=extractField(html,'meta')??'';
  const text=decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ')).slice(0,1800);
  if(title.length<5||text.length<80)throw new Error('PAGE_UNREADABLE');
  return {url,title:title.slice(0,200),description:description.slice(0,1000),text};
@@ -75,19 +75,19 @@ export async function runCtrAutomation(now=new Date()){
     const result=await writeCtrVariants(client,{page:snap.url,title:snap.title,description:snap.description,keywords:keywords.join(', '),brief,targetKeyword:target},period!);
     const [idea]=await db.insert(contentIdeas).values({clientId:client.id,type:'ctr_rewrite',title:snap.title,brief,keywords,status:'new',data:{channel:'seo',kind:'ctr_rewrite',page:result.page,currentTitle:snap.title,currentDescription:snap.description,evidence:result.evidence,variants:result.variants,targetKeyword:result.targetKeyword,targetElsewhere:result.targetElsewhere,avoid:result.avoid,automation:true,runDay:day,generatedAt:new Date().toISOString()}}).returning();
     await db.update(ctrAutoRuns).set({status:'done',ideaId:idea.id}).where(eq(ctrAutoRuns.id,run.id));
-    // The first option is the clear keyword-led one: it goes straight to Approvals; the other two stay in the CTR Rewriter.
+    // The first option is the clear keyword-led one: it goes straight to Approvals; the other two stay in Titles & descriptions.
     const best=result.variants[0];
     if(best){
-     const reason=`CTR Rewriter (automatic): option 1 of 3, target keyword “${result.targetKeyword}”. ${best.reason}`.slice(0,900);
+     const more=result.variants.length-1,reason=`Aims at “${result.targetKeyword}”. ${best.reason}`.slice(0,850)+(more>0?`\n${more===1?"One more option is":`${more} more options are`} in Titles & descriptions.`:"");
      let sent=0;const made=[];
      for(const [field,value] of [['title',best.title],['meta',best.description]] as const){try{made.push(await proposeChange({clientId:client.id,url:result.page,field,after:value,reason,source:'ctr',sourceId:idea.id}));sent++;}catch{}}
-     // Autopilot switches: leave in To approve, approve and hold, or send live.
+     // Autopilot switches: leave in Approvals, approve and hold, or send live.
      await advanceChanges(client,'ctr',made).catch(()=>{});
      if(sent)await db.update(contentIdeas).set({status:'approved',data:{...idea.data,selected:{title:best.title,description:best.description,index:0,reviewedAt:new Date().toISOString(),auto:true},sentToApprovalsAt:new Date().toISOString()}}).where(eq(contentIdeas.id,idea.id));
     }
     return {generated:1,errors:[] as string[]};
    }catch(e){
-    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',CTR_BREAKS_RULES:'Every title the AI wrote broke this client\'s own rules. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page and fits the client\'s rules, so no safe target keyword was found. Choose one manually in the CTR Rewriter. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
+    const known:Record<string,string>={PAGE_UNREADABLE:'The page could not be read. Skipped.',CTR_BREAKS_RULES:'Every title the AI wrote broke this client\'s own rules. Skipped.',NO_TARGET_KEYWORD:'No non-brand search with at least 20 impressions belongs only to this page and fits the client\'s rules, so no safe target keyword was found. Choose one yourself in Titles & descriptions. Skipped.',CTR_KEYWORD_MISSING:'The AI could not work the target keyword into every title. Skipped.'};
     const msg=e instanceof Error&&known[e.message]?known[e.message]:editorialError(e).replace('Topic discovery could not finish.','CTR suggestions could not be created.');
     await db.update(ctrAutoRuns).set({status:'error',error:msg}).where(eq(ctrAutoRuns.id,run.id));
     return {generated:0,errors:[`${client.name}: ${msg}`]};

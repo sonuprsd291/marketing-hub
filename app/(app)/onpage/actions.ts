@@ -4,7 +4,7 @@ import { adviceOf, changeProblems } from "@/lib/advice";
 import { snippetHits } from "@/lib/advice-rules";
 import { frozenPages } from "@/lib/seo-safe";
 import { issueWaits, pageKeyOf } from "@/lib/seo-safe-rules";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -16,16 +16,18 @@ import { getConnection, refreshWpPlugin, wordpressFor } from "@/lib/site-connect
 import { pluginVersion, updateUrl } from "@/lib/wp-plugin";
 import { olderThan } from "@/lib/onpage/changes";
 import { saveRepo, removeRepo } from "@/lib/onpage/repos";
-import { approveChange, releaseChange, listChanges, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts } from "@/lib/onpage/changes";
+import { approveChange, releaseChange, rejectChange, reopenChange, rollbackChange, verifyChange, flushRepo, proposeChange, notifySearchEngines, saveWordpressParts, PageChanged } from "@/lib/onpage/changes";
 import { plannedPages } from "@/lib/planned-removals";
 import { removedOnPurpose } from "@/lib/planned-removals-rules";
 import { canPropose, proposeFromIssue, proposeRefresh } from "@/lib/onpage/proposals";
 import { doneLine } from "@/lib/onpage/change-view";
+import { pageFor, SEO_PLUGIN } from "@/lib/onpage/approval-rules";
+import { siteAnswer, stillWatched } from "@/lib/onpage/live-rules";
 import { MOVED_PREFIX } from "@/lib/onpage/verify";
 import { editPlan, parsePlan, planMarkdown, type PageBlock } from "@/lib/onpage/blocks";
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
-const text = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const text = (e: unknown) => (e instanceof Error ? siteAnswer(e.message) : "Something went wrong.");
 /** Redirects back to the page the form came from (same-site paths only). */
 function back(fd: FormData, msg: { ok?: string; error?: string }, fallback = "/inbox?tab=website"): never {
   const raw = field(fd, "back");
@@ -48,7 +50,7 @@ export async function checkWpPlugin(fd: FormData) {
     const conn = await getConnection(z.uuid().parse(field(fd, "clientId")), "wordpress");
     if (!conn) throw new Error("Connect WordPress first.");
     const p = await refreshWpPlugin(conn);
-    msg = p ? { ok: `DBS SEO Connector ${p.version} found. Fields are written to ${p.engine === "none" ? "the plugin itself (no SEO plugin installed)" : p.engine}.${p.admin ? "" : " This login is not an administrator, so redirects and home-page schema are not available."}` } : { error: "The DBS SEO Connector plugin was not found on this site. Download it below, then upload it under Plugins → Add New → Upload Plugin." };
+    msg = p ? { ok: `DBS SEO Connector ${p.version} found. Titles and descriptions are written to ${SEO_PLUGIN[p.engine] ?? "the plugin itself (no SEO plugin installed)"}.${p.admin ? "" : " This login is not an administrator, so redirects and home-page schema are not available."}` } : { error: "The DBS SEO Connector plugin was not found on this site. Download it below, then upload it under Plugins → Add New → Upload Plugin." };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }
@@ -109,16 +111,40 @@ export async function approveOnpage(fd: FormData) {
   back(fd, msg);
 }
 
+/** A long list stops in time for the page to answer. What is left stays where it is, and the message says so. */
+const ENOUGH_MS = 240_000;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Sends changes to the website one by one. A change that a person has to look at first is left, not counted as failed. */
+async function sendAll(ids: string[], send: (id: string) => Promise<{ status: string }>) {
+  const t0 = Date.now(), out = { live: 0, queued: 0, byHand: 0, changed: 0, failed: 0, why: "", left: 0 };
+  for (const [n, id] of ids.entries()) {
+    if (Date.now() - t0 > ENOUGH_MS) { out.left = ids.length - n; break; }
+    try { const { status } = await send(id); if (status === "failed") out.failed++; else if (status === "queued") out.queued++; else if (status === "manual") out.byHand++; else out.live++; }
+    catch (e) { if (e instanceof PageChanged) out.changed++; else { out.failed++; out.why ||= text(e); } }
+  }
+  return out;
+}
+/** What happened to each part of the list, in words. */
+function sentLine(r: Awaited<ReturnType<typeof sendAll>>, again: string, broken = 0) {
+  const done = [r.live && `${r.live} sent to the website`, r.queued && `${r.queued} ${r.queued === 1 ? "waits" : "wait"} for the next pull request`, r.byHand && `${r.byHand} to make by hand on the website`].filter(Boolean).join(", ");
+  const rest = [broken && `${plural(broken, "change")} left for you to look at: ${broken === 1 ? "it breaks" : "they break"} the client's rules.`, r.changed && `${plural(r.changed, "change")} left for you to look at: the page says something else since ${r.changed === 1 ? "it was" : "they were"} written.`, r.failed && `${plural(r.failed, "change")} could not be sent${r.why ? `: ${r.why}` : "."}`, r.left && `${r.left} still to go: press ${again} again.`].filter(Boolean).join(" ");
+  const msg = `${done ? `${done}.` : "Nothing was sent."} ${rest}`.trim();
+  return r.failed ? { error: msg } : { ok: msg };
+}
+
 /** Go live for changes the autopilot approved and held. One id, or every held change for a client (ids omitted). */
 export async function releaseOnpage(fd: FormData) {
   const user = await requirePermission("publish_content");
   let msg: { ok?: string; error?: string };
   try {
     const id = field(fd, "id");
-    const ids = id ? [z.uuid().parse(id)] : (await listChanges(z.uuid().parse(field(fd, "clientId")), ["approved"], 100)).filter((r) => r.applied.held).map((r) => r.id);
-    let ok = 0, failed = 0, why = "";
-    for (const x of ids) { try { const r = await releaseChange(x, user.email); if (r.status === "failed") failed++; else ok++; } catch (e) { failed++; why ||= text(e); } }
-    msg = failed && id && why ? { error: why } : failed ? { error: `${ok} sent live, ${failed} could not be sent. See History & results.` } : { ok: `${ok} change${ok === 1 ? "" : "s"} sent to the website.` };
+    if (id) {
+      const r = await releaseChange(z.uuid().parse(id), user.email);
+      msg = r.status === "failed" ? { error: `The website refused it: ${r.error}` } : { ok: `${doneLine(r)}.` };
+    } else {
+      const held = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, z.uuid().parse(field(fd, "clientId"))), eq(seoChanges.status, "approved"))).orderBy(seoChanges.createdAt)).filter((r) => r.applied.held);
+      msg = sentLine(await sendAll(held.map((r) => r.id), (x) => releaseChange(x, user.email)), "Go live all");
+    }
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }
@@ -128,50 +154,47 @@ export async function approveAllOnpage(fd: FormData) {
   const clientId = z.uuid().parse(field(fd, "clientId"));
   // Optional url: approve every waiting change on one page only.
   const url = field(fd, "url");
-  const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft")))).filter((r) => !url || r.url === url);
+  const rows = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, clientId), eq(seoChanges.status, "draft"))).orderBy(seoChanges.createdAt)).filter((r) => !url || pageFor(r) === url);
   // Drafts that break the client's rules wait for a person to look at them one by one.
-  const problems = await changeProblems(rows);
-  let live = 0, failed = 0, other = 0, why = "";
-  for (const r of rows) {
-    if (problems.has(r.id) && !r.applied.rulesAccepted) continue;
-    try { const x = await approveChange(r.id, user.email); if (x.status === "failed") failed++; else if (x.status === "live" || x.status === "verified") live++; else other++; } catch (e) { failed++; why ||= ` ${text(e)}`; }
-  }
-  const n = rows.filter((r) => problems.has(r.id) && !r.applied.rulesAccepted).length, left = n ? ` ${n} left for you to look at: ${n === 1 ? "it breaks" : "they break"} the client's rules.` : "";
-  back(fd, failed ? { error: `${live} live, ${other} queued or manual, ${failed} failed.${why}${left} See the Changes page for details.` } : { ok: `${live} live, ${other} queued for a pull request or listed as manual tasks.${left}` });
+  const problems = await changeProblems(rows), broken = rows.filter((r) => problems.has(r.id) && !r.applied.rulesAccepted), go = rows.filter((r) => !broken.includes(r));
+  back(fd, sentLine(await sendAll(go.map((r) => r.id), (x) => approveChange(x, user.email)), "Approve all", broken.length));
 }
 
 export async function rejectOnpage(fd: FormData) {
   const user = await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
-  try { await rejectChange(z.uuid().parse(field(fd, "id")), user.email); msg = { ok: "Rejected. Nothing changed on the website. You can reopen it from History & results." }; } catch (e) { msg = { error: text(e) }; }
+  try { const r = await rejectChange(z.uuid().parse(field(fd, "id")), user.email); msg = { ok: r.route === "manual" && r.approvedAt ? "Taken off the list. Nothing changed on the website." : "Rejected. Nothing changed on the website. You can put it back from History & results." }; } catch (e) { msg = { error: text(e) }; }
   back(fd, msg);
 }
 
 export async function reopenOnpage(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
-  try { await reopenChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "Reopened. It is back in To approve." }; } catch (e) { msg = { error: text(e) }; }
+  try { await reopenChange(z.uuid().parse(field(fd, "id"))); msg = { ok: "It waits in Approvals again. Nothing changed on the website." }; } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
 }
 
 export async function rollbackOnpage(fd: FormData) {
-  await requirePermission("publish_content");
+  const user = await requirePermission("publish_content");
   let msg: { ok?: string; error?: string };
   try {
-    const r = await rollbackChange(z.uuid().parse(field(fd, "id")));
-    msg = { ok: r.applied.revertPrUrl ? "Rollback pull request opened. Merge it to restore the previous version." : "Rolled back. The previous version is restored." };
-  } catch (e) { msg = { error: `Rollback failed: ${text(e)}` }; }
+    const r = await rollbackChange(z.uuid().parse(field(fd, "id")), user.email);
+    msg = { ok: r.applied.revertPrUrl ? "Rollback pull request opened. Merge it to restore the previous version." : r.applied.undoSeen === false ? "Rolled back on the website, but the live page still shows the newer text. A cache can take a few minutes." : r.applied.undoSeen ? "Rolled back. The live page shows the earlier version again." : "Rolled back. The earlier version is back on the website." };
+  } catch (e) { const why = text(e); msg = { error: /^Not rolled back/.test(why) ? why : `Not rolled back: ${why}` }; }
   back(fd, msg, "/seo/changes");
 }
 
+/** Looks at the live page for one change, or for every change of one line in History. */
 export async function verifyOnpage(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
   try {
-    const ch = await db.query.seoChanges.findFirst({ where: eq(seoChanges.id, z.uuid().parse(field(fd, "id"))) });
-    if (!ch) throw new Error("Change not found.");
-    const r = await verifyChange(ch);
-    msg = r.status === "verified" ? { ok: "Verified: the live page shows the new version." } : r.error?.startsWith(MOVED_PREFIX) ? { error: r.error } : { error: "The live page doesn't show it yet. Caches can take a few minutes; it's re-checked automatically every 15 minutes." };
+    const ids = z.array(z.uuid()).min(1).max(50).parse(fd.getAll("id").map(String));
+    const rows = await db.select().from(seoChanges).where(inArray(seoChanges.id, ids));
+    if (!rows.length) throw new Error("Change not found.");
+    const now = []; for (const ch of rows) now.push(await verifyChange(ch));
+    const seen = now.filter((r) => r.status === "verified").length, moved = now.find((r) => r.error?.startsWith(MOVED_PREFIX))?.error;
+    msg = seen === now.length ? { ok: "Verified: the live page shows the new version." } : moved ? { error: moved } : { error: `${seen ? `The live page shows ${seen} of ${now.length}. The rest isn't there yet.` : "The live page doesn't show it yet."} A cache can take a few minutes.${now.some((r) => r.status !== "verified" && stillWatched(r)) ? " The Hub looks again by itself." : ""}` };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
 }
@@ -195,7 +218,7 @@ export async function sendGroupToApprovals(fd: FormData) {
   back(fd, n ? { ok: `${n} change${n === 1 ? "" : "s"} from ${rows.length} page${rows.length === 1 ? "" : "s"} saved to Approvals.${errs.length ? ` ${errs.length} could not be prepared.` : ""}` } : { error: errs[0] ?? "Nothing to send." }, "/seo/technical");
 }
 
-/** CTR Rewriter: sends an approved title and description to Approvals as two on-page changes. */
+/** Titles & descriptions: sends an approved title and description to Approvals as two website changes. */
 export async function sendCtrToApprovals(fd: FormData) {
   await requirePermission("edit_content");
   let msg: { ok?: string; error?: string };
@@ -208,7 +231,7 @@ export async function sendCtrToApprovals(fd: FormData) {
     if (!d.page) throw new Error("This suggestion has no page address.");
     const target = idea.data.targetKeyword, hits = snippetHits(await adviceOf(idea.clientId), { title: d.title ?? "", description: d.metaDescription ?? "", keyword: typeof target === "string" ? target : undefined, page: d.page });
     if (hits.length) throw new Error(`Not sent: this version breaks the client's own rules. ${hits.map((h) => h.text).join(" ")}`);
-    const reason = `CTR Rewriter: ${String((idea.data as { reason?: string }).reason ?? idea.brief ?? "").slice(0, 300)}`.trim();
+    const reason = String((idea.data as { reason?: string }).reason ?? idea.brief ?? "").trim().slice(0, 300);
     let n = 0; const notes: string[] = [];
     for (const [f, v] of [["title", d.title], ["meta", d.metaDescription]] as const) {
       if (!v?.trim()) continue;
@@ -291,7 +314,7 @@ export async function resubmitOnpage(fd: FormData) {
     if (!ch || !["live", "verified"].includes(ch.status)) throw new Error("Only changes that are live can be resubmitted.");
     const r = await notifySearchEngines(ch, true);
     const x = r.applied.indexing as Record<string, string>;
-    msg = { ok: `${x.bing}. ${x.google}.` };
+    msg = { ok: [x.google, x.bing].map((t) => `${t.replace(/\.+$/, "")}.`).join(" ") };
   } catch (e) { msg = { error: text(e) }; }
   back(fd, msg, "/seo/changes");
 }

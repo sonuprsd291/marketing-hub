@@ -7,7 +7,7 @@ import { cleanMode, AUTO_JOBS, type AutoJob, type JobMode } from "../seo-autopil
 import { getSetting } from "../settings";
 
 /**
- * Everything SEO automation does for one client, in one place. By default all of it waits in To approve;
+ * Everything SEO automation does for one client, in one place. By default all of it waits in Approvals;
  * each website job can instead be approved automatically, or go live automatically (with auto-undo on a traffic drop).
  */
 export type SeoAutopilot = { technical: boolean; ctr: boolean; ctrPages: number; refresh: boolean; articles: boolean; gmb: boolean; links: boolean; products: boolean; ideas: boolean; modes: Record<AutoJob, JobMode> };

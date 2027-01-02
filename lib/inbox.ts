@@ -20,7 +20,7 @@ export async function inboxCounts(ids: string[] | null) {
   const scope = ids ? (ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]) : null;
   const [approvals, drafts, adWaiting, rep, seoIdeas, paidIdeas, socialIdeas, posts, replies, creatorMsgs, profile, gbpPosts] = await Promise.all([
     pendingApprovals().then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1, google: r.kind === "gmb" }))).catch(() => [] as (Row & { google: boolean })[]),
-    db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(eq(seoChanges.status, "draft"), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
+    db.select({ clientId: seoChanges.clientId, n: count() }).from(seoChanges).where(and(or(inArray(seoChanges.status, ["draft", "failed"]), and(eq(seoChanges.status, "approved"), sql`${seoChanges.applied} ? 'held'`)), (scope ? inArray(seoChanges.clientId, scope) : undefined))).groupBy(seoChanges.clientId).catch(() => [] as Row[]),
     db.select({ clientId: adChanges.clientId, n: count() }).from(adChanges).where(and(inArray(adChanges.status, ["draft", "approved"]), (scope ? inArray(adChanges.clientId, scope) : undefined))).groupBy(adChanges.clientId).catch(() => [] as Row[]),
     waitingReports(scope).then((rows) => rows.map((r) => ({ clientId: r.clientId, n: 1 }))),
     db.select({ clientId: contentIdeas.clientId, n: count() }).from(contentIdeas).where(and(channelCondition("seo"), ideaOnly(), recentIdea(), eq(contentIdeas.status, "new"), (scope ? inArray(contentIdeas.clientId, scope) : undefined))).groupBy(contentIdeas.clientId),

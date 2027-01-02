@@ -14,7 +14,8 @@ import { isGoneStatus } from "../tech-rules";
 import { getConnection, shopifyFor, wordpressFor, publicView, refreshWpPlugin, refreshShopifyScopes } from "../site-connections";
 import { scopeForChange, hasScope } from "../shopify-scopes";
 import { cleanValue, changeKey, pickRoute, rerouteFromGithub, ROUTE_LABEL, type RouteContext, FIELDS, isSiteFilePath } from "./fields";
-import { extractField, isLive, imageKey, norm, movedTo, movedMessage, movedRefusal, MOVED_PREFIX } from "./verify";
+import { blockedPage, extractField, isLive, imageKey, norm, movedTo, movedMessage, movedRefusal, MOVED_PREFIX } from "./verify";
+import { askedLately, canCompare, changedMessage, editedMessage, editedSince, laterChanges, laterMessage, newerText, shows, siteAnswer, toLookAt } from "./live-rules";
 import { readTarball, locate, applyEdit, type Edit } from "./code-edit";
 import { parsePlan, pluginPayload, rebasePlan, type PageStructure } from "./blocks";
 import { getRepo, repoClient } from "./repos";
@@ -23,14 +24,14 @@ import { freezeReason, recordRelease, riskFor, undoRelease } from "../seo-safe";
 
 const OPEN: SeoChange["status"][] = ["draft", "approved", "queued", "manual", "failed"];
 const UA = { "user-agent": "DBS-MarketingHub-Verify/1.0 (+https://marketingwithdbs.com)" };
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+const errText = (e: unknown) => siteAnswer(e instanceof Error ? e.message : String(e)).slice(0, 500);
 
 /** The live page's HTML and, when the address redirects to another page, where it ends up. */
 async function fetchPage(url: string, bust = false) {
   const u = new URL(url);
   if (bust) u.searchParams.set("dbs_verify", String(Date.now()));
   const res = await safeFetch(u, { headers: UA, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`The page returned HTTP ${res.status}.`);
+  if (!res.ok) throw new Error(isGoneStatus(res.status) ? "This page is no longer on the website (it answers “not found”)." : `The page could not be opened: the website answered ${res.status}.`);
   return { html: (await res.text()).slice(0, 3_000_000), moved: movedTo(url, res.url) };
 }
 
@@ -158,7 +159,8 @@ export async function proposeChange(p: Proposal) {
   const key = changeKey(url, p.field, target);
   const open = (await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, c.id), eq(seoChanges.field, p.field), inArray(seoChanges.status, ["draft", "failed", "manual"])))).find((r) => changeKey(r.url, r.field, r.target) === key);
   const values = { url, field: p.field, target, before, after, reason: reason.slice(0, 4000), source: p.source ?? "manual", sourceId: p.sourceId ?? null, route, status: "draft" as const, error: null, applied: guard ? { riskAccepted: true } : {} };
-  if (open) { const [row] = await db.update(seoChanges).set(values).where(eq(seoChanges.id, open.id)).returning(); return row; }
+  // Written anew: how long it waits counts from now.
+  if (open) { const [row] = await db.update(seoChanges).set({ ...values, createdAt: new Date() }).where(eq(seoChanges.id, open.id)).returning(); return row; }
   const [row] = await db.insert(seoChanges).values({ clientId: c.id, ...values }).returning();
   return row;
 }
@@ -174,34 +176,69 @@ async function load(id: string) {
 }
 const save = (id: string, set: Partial<typeof seoChanges.$inferInsert>) => db.update(seoChanges).set(set).where(eq(seoChanges.id, id)).returning().then((r) => r[0]);
 
-/** Checked again before going live: the draft may be older than the freeze, a redirect on the page or the page's rankings. */
-async function stillSafe(ch: SeoChange, after: string) {
+/**
+ * Checked again before going live: the draft may be older than the freeze, a redirect on the page or the page's rankings.
+ * Returns the text that is on the page today, or null when it can't be read or compared.
+ */
+async function stillSafe(ch: SeoChange, after: string): Promise<string | null> {
   const wait = await freezeReason(ch.clientId, ch.url, ch.field, ch.before, ch.source);
   if (wait) throw new Error(wait);
-  const moved = needsPage(ch.field) ? await movedNow(ch.url, true) : null;
+  const page = canCompare(ch.field) ? await fetchPage(ch.url, true).catch(() => null) : null;
+  const moved = page ? page.moved : needsPage(ch.field) ? await movedNow(ch.url, true) : null;
   if (moved) throw new Error(`Not approved. ${movedRefusal(ch.url, moved)}`);
-  if (ch.field !== "redirect" || !after || ch.applied.riskAccepted) return;
+  if (page) return blockedPage(page.html) ? null : extractField(page.html, ch.field, ch.target);
+  if (ch.field !== "redirect" || !after || ch.applied.riskAccepted) return null;
   const guard = await redirectGuard(ch.clientId, ch.target.from ?? ch.url, after);
   if (guard) throw new Error(`Not approved. ${guard.advice}`);
+  return null;
+}
+
+/** The page says something else than when the draft was written. Nothing went out: a person looks at today's text first. */
+export class PageChanged extends Error {}
+/** The name the autopilot approves under. */
+export const AUTOPILOT = "Autopilot";
+/** Puts today's text on the draft. The first click stops and shows it; the next one within the hour goes through, but never the autopilot's. */
+function withLiveText(ch: SeoChange, applied: SeoChange["applied"], live: string | null, after: string, by: string, button?: string) {
+  // What a person has to look at stays theirs, also when the autopilot comes by again.
+  const auto = by === AUTOPILOT, newer = newerText(ch.field, live, ch.before, after) ?? (auto && ch.applied.pageChangedAt ? ch.before : null);
+  if (newer === null) return { before: ch.before, stop: null };
+  if (!auto && askedLately(ch.applied.pageChangedAt)) return { before: newer, stop: null };
+  applied.pageChangedAt = new Date().toISOString();
+  return { before: newer, stop: new PageChanged(changedMessage(ch.field, newer, ch.before, button)) };
 }
 
 /** A draft is checked against the client's rules as they are today, not as they were when it was written. */
 async function stillAllowed(ch: SeoChange, after: string, accept = false) {
   if (accept || ch.applied.rulesAccepted) return;
   const hits = changeHits(await adviceOf(ch.clientId), { field: ch.field, before: ch.before, after });
-  if (hits.length) throw new Error(`Not approved: this breaks the client's rules. ${hits.slice(0, 2).map((h) => h.text).join(" ")} Change the wording, or tick “Approve anyway” in To approve.`);
+  if (hits.length) throw new Error(`Not approved: this breaks the client's rules. ${hits.slice(0, 2).map((h) => h.text).join(" ")} Change the wording, or tick “Approve anyway” on its card in Approvals.`);
 }
 
 /** Approves a draft (optionally edited) and sends it to the website by the best available route. */
 export async function approveChange(id: string, by: string, editedAfter?: string, acceptRules = false) {
   const { ch, c } = await load(id);
   if (!["draft", "failed", "manual"].includes(ch.status)) throw new Error("This change is not waiting for approval.");
-  const after = editedAfter !== undefined && editedAfter.trim() ? cleanValue(ch.field, editedAfter) : ch.after;
-  await stillSafe(ch, after);
-  await stillAllowed(ch, after, acceptRules);
-  const route = pickRoute(await routeContext(c), ch.field, ch.before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
-  const row = await save(id, { after, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, ...(acceptRules ? { applied: { ...ch.applied, rulesAccepted: true } } : {}) });
-  if (ch.source !== "manual") await recordFeedback({ clientId: ch.clientId, feature: "website_copy", outcome: outcomeOf(ch.after, after), aiText: `${ch.field}: ${ch.after}`, finalText: `${ch.field}: ${after}` });
+  const { typed: _typed, ...applied } = ch.applied as SeoChange["applied"] & { typed?: string };
+  let after = ch.after, before = ch.before;
+  if (editedAfter?.trim()) {
+    // Typed text is never lost: what can't be used as it stands waits in the box, with the reason above it.
+    try { after = cleanValue(ch.field, editedAfter); } catch (e) { await save(id, { applied: { ...applied, typed: editedAfter.slice(0, 2 * FIELDS[ch.field].max) } }); throw e; }
+  }
+  // The text as it was suggested, so the Hub still learns from what a person changed.
+  const first = typeof applied.suggested === "string" ? applied.suggested : ch.after;
+  try {
+    const now = withLiveText(ch, applied, await stillSafe(ch, after), after, by);
+    before = now.before;
+    await stillAllowed({ ...ch, before }, after, acceptRules);
+    if (now.stop) throw now.stop;
+  } catch (e) {
+    if (after !== ch.after || before !== ch.before || applied.pageChangedAt !== ch.applied.pageChangedAt || "typed" in ch.applied) await save(id, { after, before, applied: after === first ? applied : { ...applied, suggested: first } });
+    throw e;
+  }
+  delete applied.pageChangedAt; delete applied.suggested;
+  const route = pickRoute(await routeContext(c), ch.field, before, after, ch.field === "redirect" ? ch.target.from ?? ch.url : ch.url, ch.target.src ?? "");
+  const row = await save(id, { after, before, route, status: "approved", approvedAt: new Date(), approvedBy: by, error: null, applied: { ...applied, ...(acceptRules ? { rulesAccepted: true } : {}) } });
+  if (ch.source !== "manual") await recordFeedback({ clientId: ch.clientId, feature: "website_copy", outcome: outcomeOf(first, after), aiText: `${ch.field}: ${first}`, finalText: `${ch.field}: ${after}` });
   return goLive(row, c);
 }
 
@@ -219,11 +256,11 @@ export async function holdChange(id: string, by: string) {
 export async function releaseChange(id: string, by: string) {
   const { ch, c } = await load(id);
   if (ch.status !== "approved" || !ch.applied.held) throw new Error("This change is not waiting to go live.");
-  await stillSafe(ch, ch.after);
-  await stillAllowed(ch, ch.after);
-  const applied = { ...ch.applied };
-  delete applied.held;
-  const row = await save(id, { applied, approvedBy: ch.approvedBy ? `${ch.approvedBy}, released by ${by}` : by });
+  const applied = { ...ch.applied }, now = withLiveText(ch, applied, await stillSafe(ch, ch.after), ch.after, by, "press Go live");
+  await stillAllowed({ ...ch, before: now.before }, ch.after);
+  if (now.stop) { await save(id, { before: now.before, applied }); throw now.stop; }
+  delete applied.held; delete applied.pageChangedAt;
+  const row = await save(id, { before: now.before, applied, approvedBy: ch.approvedBy ? `${ch.approvedBy}, released by ${by}` : by });
   return goLive(row, c);
 }
 
@@ -278,13 +315,16 @@ async function syncIssuesFor(changeId: string) {
   }
 }
 
-/** Puts a rejected change back in To approve. */
+/** Puts a change that was rejected or rolled back in Approvals again. Nothing changes on the website. */
 export async function reopenChange(id: string) {
-  const { ch } = await load(id);
-  if (ch.status !== "rejected") throw new Error("Only rejected changes can be reopened.");
-  const applied = { ...ch.applied };
-  delete applied.rejectedBy; delete applied.rejectedAt;
-  const row = await save(id, { status: "draft", applied, error: null });
+  const { ch } = await load(id), undone = ch.status === "rolled_back";
+  if (ch.status !== "rejected" && !undone) throw new Error("Only a rejected or rolled back change can go back to Approvals.");
+  if (undone && ch.applied.revertPrUrl) throw new Error("Its undo is a pull request of its own. Merge or close that one on GitHub first.");
+  const key = changeKey(ch.url, ch.field, ch.target), open = await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, ch.clientId), eq(seoChanges.field, ch.field), inArray(seoChanges.status, OPEN)));
+  if (open.some((r) => changeKey(r.url, r.field, r.target) === key)) throw new Error("A newer change for this is already waiting.");
+  // A change that was live starts again: its dates, results and undo data belong to the first time.
+  const { rejectedBy: _by, rejectedAt: _at, held: _held, ...rest } = ch.applied, before = undone && ch.field !== "content" && typeof ch.applied.before === "string" ? ch.applied.before : ch.before;
+  const row = await save(id, { status: "draft", before, applied: undone ? {} : rest, error: null, createdAt: new Date(), approvedAt: null, approvedBy: null, appliedAt: null, verifiedAt: null, rolledBackAt: null });
   await syncIssuesFor(id).catch(() => null);
   return row;
 }
@@ -537,10 +577,25 @@ async function markSourceDone(ch: SeoChange) {
 
 /* ─── Rolling back ───────────────────────────────────────────────── */
 
-export async function rollbackChange(id: string) {
+/** Something newer is live in the same spot, so this one is not what the page shows. */
+export class NewerLive extends Error {}
+
+export async function rollbackChange(id: string, by = "") {
   const { ch, c } = await load(id);
   if (!["live", "verified", "queued"].includes(ch.status)) throw new Error("Only changes that went live (or are in a pull request) can be rolled back.");
+  if (ch.route === "manual" || !ch.route) throw new Error("This one was made by hand, so it has to be undone on the website by hand.");
   const before = String(ch.applied.before ?? ch.before ?? "");
+  let applied = ch.applied;
+  if (ch.status !== "queued") {
+    // Undoing an older change while a newer one is live would take the page back two versions.
+    const later = laterChanges(await db.select().from(seoChanges).where(and(eq(seoChanges.clientId, ch.clientId), eq(seoChanges.field, ch.field), inArray(seoChanges.status, ["live", "verified"])))).get(ch.id);
+    if (later) throw new NewerLive(laterMessage(later));
+    const edited = editedSince(ch.field, await shownNow(ch), ch.after, before);
+    if (edited !== null && !askedLately(ch.applied.undoAskedAt)) {
+      await save(id, { applied: { ...ch.applied, undoAskedAt: new Date().toISOString() } });
+      throw new Error(editedMessage(ch.field, edited, before));
+    }
+  }
   if (ch.route === "wordpress") {
     const conn = await getConnection(c.id, "wordpress");
     if (!conn) throw new Error("WordPress is not connected for this client.");
@@ -580,11 +635,19 @@ export async function rollbackChange(id: string) {
       const f = await gh.getFile(edit.path, branch);
       await gh.putFile(edit.path, branch, applyEdit(f.text, reverse), f.sha, `SEO: roll back ${FIELDS[ch.field].label} on ${new URL(ch.url).pathname}`);
       const pr = await gh.openPr({ title: `Roll back SEO change: ${FIELDS[ch.field].label} on ${new URL(ch.url).pathname}`, head: branch, base: repo.branch, body: `Restores the previous ${FIELDS[ch.field].label.toLowerCase()} (rolled back in DBS Marketing Hub).` });
-      await save(ch.id, { applied: { ...ch.applied, revertPr: pr.number, revertPrUrl: pr.html_url } });
+      applied = { ...applied, revertPr: pr.number, revertPrUrl: pr.html_url };
     }
-  } else throw new Error("Manual changes have to be undone on the website by hand.");
+  }
   await undoRelease(ch).catch(() => {});
-  return save(ch.id, { status: "rolled_back", rolledBackAt: new Date() });
+  // Undone is only said of the live page when the live page says so.
+  const now = ch.route === "github" ? null : await shownNow(ch);
+  return save(ch.id, { status: "rolled_back", rolledBackAt: new Date(), applied: { ...applied, undoneBy: by, ...(now === null ? {} : { undoSeen: before ? shows(ch.field, now, before) : !shows(ch.field, now, ch.after) }) } });
+}
+/** What the live page says today in the spot of a change. Null when it can't be read, or when this kind can't be compared. */
+async function shownNow(ch: SeoChange): Promise<string | null> {
+  if (!canCompare(ch.field)) return null;
+  const page = await fetchPage(ch.url, true).catch(() => null);
+  return page && !page.moved && !blockedPage(page.html) ? extractField(page.html, ch.field, ch.target) : null;
 }
 
 /* ─── Background work (runs with the editorial job every 15 minutes) ─ */
@@ -649,8 +712,7 @@ export async function runOnpageJobs() {
   const repos = await db.selectDistinct({ clientId: seoChanges.clientId }).from(seoChanges).where(eq(seoChanges.status, "queued"));
   for (const r of repos) { try { const n = await flushRepo(r.clientId); if (n) notes.push(`${n} change${n === 1 ? "" : "s"} added to a pull request`); } catch (e) { notes.push(`GitHub: ${errText(e)}`); } }
   try { await pollPullRequests(); } catch (e) { notes.push(`GitHub status: ${errText(e)}`); }
-  const weekAgo = new Date(Date.now() - 7 * 86400000);
-  const toCheck = await db.select().from(seoChanges).where(or(and(eq(seoChanges.status, "live"), or(isNull(seoChanges.appliedAt), sql`${seoChanges.appliedAt} > ${weekAgo}`)), and(eq(seoChanges.status, "manual"), sql`${seoChanges.approvedAt} > ${weekAgo}`))).orderBy(desc(seoChanges.appliedAt)).limit(40);
+  const toCheck = toLookAt(await db.select().from(seoChanges).where(inArray(seoChanges.status, ["live", "manual"])));
   let verified = 0;
   // Verified changes are sent to Bing and Google by verifyChange itself.
   for (const ch of toCheck) if ((await verifyChange(ch).catch(() => ch)).status === "verified") verified++;

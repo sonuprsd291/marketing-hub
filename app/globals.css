@@ -2886,11 +2886,20 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .change-box{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px 14px;font-size:13px;line-height:1.65;color:var(--ink)}
 .change-box.is-new{border-color:#cfd9ff;background:#f7f9ff}
 .change-side{margin-bottom:2px;font-size:11px;font-weight:600;color:var(--muted)}
+.change-box textarea,.change-box select{background:#fff}
+.change-box textarea{field-sizing:content;min-height:62px;max-height:420px}
+.change-box .field-note{margin-top:4px}
+/* Several changes on one card, each with its own decision. */
+.change-stack{display:grid;gap:20px}
+.change-stack>*+*{border-top:1px solid var(--line);padding-top:20px}
+.more-lines{border-top:1px solid var(--line)}
+.more-lines>summary{margin:10px 16px}
 .change-link{text-decoration:underline;text-underline-offset:3px;text-decoration-color:currentColor}
 .change-mark{border-radius:4px;padding:1px 3px;color:inherit}
 .change-mark.is-new{background:#dfe7ff;color:#1746ff}
 .change-mark.is-now{background:#fdecc8}
 .change-notes{margin-top:8px;border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--muted)}
+.change-notes.is-alert{color:#a16207}
 .done-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px}
 .done-line+.done-line{border-top:1px solid var(--line)}
 .done-line>svg{flex:none;color:#12804a}

@@ -7,6 +7,7 @@ import ts from "typescript";
 import * as crawl from "../lib/crawl-math.ts";
 import * as helpers from "../lib/ctr-helpers.ts";
 import * as format from "../lib/format.ts";
+import * as live from "../lib/onpage/live-rules.ts";
 import * as screenRules from "../lib/screen-number-rules.ts";
 import * as insights from "../lib/seo-insights-math.ts";
 import * as rules from "../lib/seo-number-rules.ts";
@@ -33,43 +34,39 @@ async function seen(node) {
   return (await text(node)).replace(/\s+/g, " ").trim();
 }
 
-// ─── Results of content work ────────────────────────────
+// ─── Results of finished work ───────────────────────────
 /** One period of a page as the daily job saves it. Google sends no row for a page it didn't show. */
 const period = (clicks, impressions) => load("lib/seo-outcomes.ts", {
-  "drizzle-orm": {}, "./db": {}, "./seo-outcome-math": outcomes,
+  "drizzle-orm": {}, "./db": {}, "./seo-outcome-math": outcomes, "./onpage/live-rules": live,
   "./integrations/google": { gscQuery: async () => (impressions ? [{ clicks, impressions, ctr: clicks / impressions, position: 8 }] : []) },
 }).pagesStats("sc-domain:acme.test", ["https://acme.test/cups"], { start: "2026-11-01", end: "2026-11-14" });
-const outcome = async (before, after, type = "refresh") => { const [b, a] = [await period(...before), await period(...after)]; return { before: b, after: a, verdict: outcomes.judgeOutcome(type, b, a) }; };
-/** The lines under the four numbers, one for each saved result. */
-async function results(...saved) {
-  const rows = saved.map((data, id) => ({ id, title: `Page ${id + 1}`, status: "done", data }));
-  const query = { from: () => query, where: () => query, orderBy: () => query, limit: async () => rows };
-  const { SeoDigest } = load("components/seo-digest.tsx", {
-    "drizzle-orm": { and: nothing, desc: nothing, eq: nothing, inArray: nothing }, "@/lib/db": { db: { select: () => query }, contentIdeas: {} },
-    "./move-arrow": { OutArrow: nothing }, "./ui": { Card: inside }, "./client-link": { default: nothing }, "@/lib/seo-number-rules": rules,
-  });
-  const text = await seen(element(SeoDigest, {}));
-  return [...text.matchAll(/Page \d+ (.*?)(?= Page \d| Results compare)/g)].map((m) => m[1]);
-}
+const outcome = async (before, after, type = "refresh") => { const [b, a] = [await period(...before), await period(...after)], j = outcomes.judgeDetail(type, b, a); return { before: b, after: a, verdict: j.verdict, basis: j.basis, expected: j.expected, note: j.note ?? null }; };
+/** The result as History & results, Pages to refresh and the weekly e-mail say it. */
+const said = (data) => { const r = outcomes.measuredResult(data); return `${r.label} · ${r.text}`; };
 const NONE = [0, 0], SHOWN = [40, 2000], BETTER = [62, 2000], UNCLICKED = [0, 2000], FEW = [1, 9];
 
-for (const [name, before, after, line] of [
-  ["nothing before", NONE, BETTER, "Improved (14d) · clicks 0 → 62 · CTR — → 3.10%"],
-  ["nothing after", BETTER, NONE, "Got worse (14d) · clicks 62 → 0 · CTR 3.10% → —"],
-  ["nothing in either", NONE, NONE, "Too little data (14d) · clicks 0 → 0 · CTR — → —"],
-  ["data in both", SHOWN, BETTER, "Improved (14d) · clicks 40 → 62 · CTR 2.00% → 3.10%"],
-  ["shown but never clicked before: a real 0%", UNCLICKED, BETTER, "Improved (14d) · clicks 0 → 62 · CTR 0.00% → 3.10%"],
-  ["shown but never clicked after: a real 0%", BETTER, UNCLICKED, "Got worse (14d) · clicks 62 → 0 · CTR 3.10% → 0.00%"],
-  ["shown 9 times before", FEW, BETTER, "Improved (14d) · clicks 1 → 62 · CTR Too little data → 3.10%"],
+for (const [name, before, after, text, title] of [
+  ["nothing before", NONE, BETTER, "Improved · 0 → 62 clicks in 14 days"],
+  ["nothing after", BETTER, NONE, "Got worse · 62 → 0 clicks in 14 days"],
+  ["nothing in either", NONE, NONE, "Too little data to judge · 0 → 0 clicks in 14 days"],
+  ["data in both", SHOWN, BETTER, "Improved · 40 → 62 clicks in 14 days", "Improved · click rate 2.00% → 3.10%, 40 → 62 clicks in 14 days"],
+  ["shown but never clicked before: a real 0%", UNCLICKED, BETTER, "Improved · 0 → 62 clicks in 14 days", "Improved · click rate 0.00% → 3.10%, 0 → 62 clicks in 14 days"],
+  ["shown but never clicked after: a real 0%", BETTER, UNCLICKED, "Got worse · 62 → 0 clicks in 14 days", "Got worse · click rate 3.10% → 0.00%, 62 → 0 clicks in 14 days"],
+  ["shown 9 times before", FEW, BETTER, "Improved · 1 → 62 clicks in 14 days"],
 ]) {
-  test(`results of content work, ${name}`, async () => assert.deepEqual(await results({ outcome: await outcome(before, after) }), [line]));
+  // Without a click rate on both sides a new title is judged on clicks, like a new text, and no rate is shown.
+  test(`results of finished work, ${name}`, async () => {
+    assert.equal(said({ outcome: await outcome(before, after) }), text, "new text");
+    assert.equal(said({ outcome: await outcome(before, after, "ctr_rewrite") }), title ?? text, "new title");
+  });
 }
-test("results of content work: the 28-day result takes over with its own impressions", async () => {
-  assert.deepEqual(await results({ outcome: await outcome(SHOWN, BETTER), outcome28: await outcome(NONE, BETTER) }), ["Improved (28d) · clicks 0 → 62 · CTR — → 3.10%"]);
+test("results of finished work: the 28-day result takes over with its own numbers", async () => {
+  assert.equal(said({ outcome: await outcome(SHOWN, BETTER), outcome28: await outcome(NONE, BETTER) }), "Improved · 0 → 62 clicks in 28 days");
 });
-test("results of content work: one saved without impressions has no CTR and leaves the others alone", async () => {
-  const old = { verdict: "improved", before: { clicks: 40, ctr: 2 }, after: { clicks: 62, ctr: 3.1, impressions: null } };
-  assert.deepEqual(await results({ outcome: old }, { outcome: await outcome(SHOWN, BETTER) }), ["Improved (14d) · clicks 40 → 62 · CTR — → —", "Improved (14d) · clicks 40 → 62 · CTR 2.00% → 3.10%"]);
+test("results of finished work: one saved without impressions shows no click rate, and half a result is none", () => {
+  const old = { verdict: "improved", basis: "ctr", before: { clicks: 40, ctr: 2 }, after: { clicks: 62, ctr: 3.1, impressions: null } };
+  assert.equal(said({ outcome: old }), "Improved · click rate — → —, 40 → 62 clicks in 14 days");
+  for (const d of [{}, { outcome: { verdict: "improved", before: old.before } }, { outcome: { before: old.before, after: old.after } }, { outcome: { ...old, verdict: "great" } }]) assert.equal(outcomes.measuredResult(d), null);
 });
 
 // ─── Title rewrites ─────────────────────────────────────

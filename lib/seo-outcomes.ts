@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, clients, contentIdeas, seoChanges, type SeoChange } from "./db";
 import { gscQuery } from "./integrations/google";
-import { judgeDetail, outcomeWindows, type PageStats, type SiteTotals } from "./seo-outcome-math";
+import { isReplaced, laterChanges, liveAt } from "./onpage/live-rules";
+import { canMeasure, judgeDetail, outcomeWindows, type PageStats, type SiteTotals } from "./seo-outcome-math";
 
 export async function pageStats(site: string, page: string, w: { start: string; end: string }): Promise<PageStats> {
   const rows = await gscQuery(site, {
@@ -64,20 +65,33 @@ export async function measureOutcomes(): Promise<number> {
   return n;
 }
 
-/** 28 days after an on-page change went live (plus a week for Google to pick it up): page clicks before vs after, against the site. One measurement per change. */
+/** After this many failed reads for one client its other changes wait for the next day. */
+const GIVE_UP = 2;
+/** 28 days after a website change went live (plus a week for Google to pick it up): page clicks before vs after, against the site. One measurement per change. Safe to run daily. */
 export async function measureChangeOutcomes(limit = 40): Promise<number> {
-  const rows = (await db.select().from(seoChanges).where(inArray(seoChanges.status, ["verified", "live"]))).filter((r) => r.appliedAt && !r.applied.outcome28).slice(0, limit);
+  const now = new Date(), rows = await db.select({
+    id: seoChanges.id, clientId: seoChanges.clientId, url: seoChanges.url, field: seoChanges.field, target: seoChanges.target, route: seoChanges.route, appliedAt: seoChanges.appliedAt, verifiedAt: seoChanges.verifiedAt,
+    after: sql<string>`case when ${seoChanges.field} = 'redirect' then ${seoChanges.after} else '' end`, measured: sql<boolean>`${seoChanges.applied}->'outcome28' is not null`, site: clients.gscSiteUrl,
+  }).from(seoChanges).innerJoin(clients, eq(clients.id, seoChanges.clientId)).where(and(inArray(seoChanges.status, ["verified", "live"]), isNotNull(clients.gscSiteUrl)));
+  const later = laterChanges(rows);
+  // Only what can get a result today counts towards the limit, so nothing waits behind changes that never get one.
+  const due = rows.flatMap((ch) => {
+    const at = ch.measured || !ch.site || !canMeasure(ch.field) ? null : liveAt(ch), w = at && outcomeWindows(at.toISOString(), now, 28), newer = later.get(ch.id);
+    // Replaced before its four weeks were over: the clicks belong to both, and the newer one gets the result.
+    if (!w || (isReplaced(ch, newer) && liveAt(newer)!.toISOString().slice(0, 10) <= w.after.end)) return [];
+    return [{ ...ch, site: ch.site!, w, at }];
+  }).sort((a, b) => b.at!.getTime() - a.at!.getTime());
+  const failed = new Map<string, number>();
   let n = 0;
-  for (const ch of rows) {
-    const c = await db.query.clients.findFirst({ where: eq(clients.id, ch.clientId) });
-    if (!c?.gscSiteUrl) continue;
-    const w = outcomeWindows(ch.appliedAt!.toISOString(), new Date(), 28);
-    if (!w) continue;
+  for (const ch of due) {
+    if (n >= limit) break;
+    if ((failed.get(ch.clientId) ?? 0) >= GIVE_UP) continue;
     try {
-      const type = ch.field === "title" || ch.field === "meta" ? "ctr_fix" : "refresh";
-      await db.update(seoChanges).set({ applied: { ...ch.applied, outcome28: await measure(c.gscSiteUrl, type, changePages(ch), w) } }).where(eq(seoChanges.id, ch.id));
+      const type = ch.field === "title" || ch.field === "meta" ? "ctr_fix" : "refresh", outcome28 = await measure(ch.site, type, changePages(ch), ch.w);
+      // Only this key: whatever else was written to the change meanwhile stays.
+      await db.update(seoChanges).set({ applied: sql`${seoChanges.applied} || ${JSON.stringify({ outcome28 })}::jsonb` }).where(eq(seoChanges.id, ch.id));
       n++;
-    } catch { /* retry next run */ }
+    } catch { failed.set(ch.clientId, (failed.get(ch.clientId) ?? 0) + 1); /* again on the next run */ }
   }
   return n;
 }

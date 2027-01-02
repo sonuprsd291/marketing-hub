@@ -106,7 +106,7 @@ function openDraft(rows: SeoChange[], source: string) {
 /** Pages where an earlier link still waits, so the weekly run picks other pages. */
 export async function busyLinkPages(clientId: string) { const rows = await waitingLinks(clientId); return (source: string) => rows.some((r) => samePage(r.url, source)); }
 
-/** Sends the chosen links to To approve, one change per source page. */
+/** Sends the chosen links to Approvals, one change per source page. */
 export async function sendLinks(c: Client, ids: string[]) {
   const s = await loadLinkScan(c.id);
   if (!s) throw new Error("Run a scan first.");

@@ -118,7 +118,7 @@ export async function deliverEditorial(entry:EditorialEntry){
  if(markers.length){await db.update(editorialEntries).set({status:'needs_review',error:`${markers.length} fact${markers.length===1?'':'s'} still need checking (${markers.slice(0,3).join(' ')}). Fill or remove them in the article, then deliver again.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
  // The schedule sends this without anyone looking, so a rule the article breaks today stops it.
  const broken=(await articleProblems([entry])).get(entry.id);
- if(broken){await db.update(editorialEntries).set({status:'review',error:`Not sent: this breaks the client's rules. ${broken.slice(0,2).map(h=>h.text).join(' ')} Change the article, or approve it anyway from To approve.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
+ if(broken){await db.update(editorialEntries).set({status:'review',error:`Not sent: this breaks the client's rules. ${broken.slice(0,2).map(h=>h.text).join(' ')} Change the article, or approve it anyway in Approvals.`,updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId)));return false;}
  const [claimed]=await db.update(editorialEntries).set({status:'delivering',updatedAt:new Date()}).where(and(eq(editorialEntries.id,entry.id),eq(editorialEntries.clientId,entry.clientId),eq(editorialEntries.status,'scheduled'))).returning();
  if(!claimed)return false;
  try{

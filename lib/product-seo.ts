@@ -47,7 +47,7 @@ export async function auditProducts(c: Client, max = 80): Promise<ProductAudit> 
 
 type AiOut = { products: { url: string; title: string; meta: string; alts?: { src: string; alt: string }[] }[] };
 
-/** AI writes a new title, meta description and missing alt text for the chosen products; each becomes a change in To approve. */
+/** AI writes a new title, meta description and missing alt text for the chosen products; each becomes a change in Approvals. */
 export async function writeProductFixes(c: Client, urls: string[]) {
   const audit = await loadProductAudit(c.id);
   if (!audit) throw new Error("Check the products first.");

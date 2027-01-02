@@ -98,6 +98,9 @@ export function isLive(html: string, field: ChangeField, after: string, target: 
   return norm(cur) === norm(after);
 }
 
+/** A robot check that answers like a page: its title is not the page's own. */
+export const blockedPage = (html: string) => /^\s*(just a moment|attention required|access denied|one moment,? please|checking your browser|verify(ing)? you are (a )?human)/i.test(extractField(html, "title") ?? "");
+
 /* ─── Pages that send visitors somewhere else ─── */
 
 const address = (u: string) => {

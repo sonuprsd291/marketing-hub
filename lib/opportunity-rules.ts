@@ -26,7 +26,7 @@ export type ReviewRule={id:string;title:string;channel:"seo"|"paid"|"social";kin
 const seoTiming="Selected dates vs the equal preceding period in SEO Overview / AI discovery. Legacy content discovery uses the latest synced 28-day snapshot (ending 3 days ago) vs the preceding 28 days.";
 const daily="Daily job after sync, or a manual client sync. Yesterday vs the previous 7 complete days (days 8–2 ago). Requires the client’s Performance alerts reporting section.";
 const weekly="On the days set in Settings → Tools & schedules (Mondays from 9:00 IST by default), for clients with the autopilot switched on.";
-const seoAuto="SEO → To approve → Weekly autopilot (Auto-approve / Auto go-live per job)";
+const seoAuto="Client setup → SEO autopilot (Auto-approve / Auto go-live per job)";
 const paidAuto="Paid → Ad ideas → Paid autopilot, and Paid limits & switches";
 export const AUTOPILOT_RULES:ReviewRule[]=[
  {id:"auto-technical",title:"Technical SEO scan and fixes",channel:"seo",kind:"Weekly autopilot",trigger:"Crawls the site and finds missing or duplicate titles and descriptions, images without alt text, broken links and other technical issues.",inputs:"The client website (WordPress plugin, GitHub or crawl).",timing:weekly,output:"Fixes for titles, descriptions and alt text (alt text from the file name when it is meaningful, otherwise AI). Other issues get a fix plan.",limits:"Theme images shown on most pages are reported once. Each fix goes through approval unless Auto-approve / Auto go-live is on.",editable:seoAuto,href:"/seo/technical"},

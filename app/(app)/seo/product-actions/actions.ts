@@ -40,7 +40,7 @@ export async function fixProducts(fd: FormData) {
     if (!(await isConfigured.ai())) throw new Error("Set up an AI provider in Settings first.");
     const urls = fd.getAll("product").map(String).filter((u) => /^https?:\/\//.test(u)).slice(0, 15);
     const r = await writeProductFixes(c, urls);
-    msg = { ok: `${r.made} change${r.made === 1 ? "" : "s"} for ${r.products} product${r.products === 1 ? "" : "s"} sent to To approve.${r.failed.length ? ` ${r.failed.length} skipped (AI gave no answer); try them again.` : ""}` };
+    msg = { ok: `${r.made} change${r.made === 1 ? "" : "s"} for ${r.products} product${r.products === 1 ? "" : "s"} sent to Approvals.${r.failed.length ? ` ${r.failed.length} skipped (AI gave no answer); try them again.` : ""}` };
   } catch (e) { msg = { error: text(e) }; }
   done(c.id, msg);
 }

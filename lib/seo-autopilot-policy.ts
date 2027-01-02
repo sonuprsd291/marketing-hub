@@ -3,7 +3,7 @@
 export const AUTO_JOBS = ["technical", "ctr", "refresh", "articles", "links", "products"] as const;
 export type AutoJob = (typeof AUTO_JOBS)[number];
 export type JobMode = { approve: boolean; live: boolean };
-/** review = waits in To approve (default) · approve = approved automatically, you press Go live · live = goes live by itself. */
+/** review = waits in Approvals (default) · approve = approved automatically, you press Go live · live = goes live by itself. */
 export type ModeName = "review" | "approve" | "live";
 export type AutopilotConfig = { refresh: boolean; gmb: boolean; technical: boolean; links: boolean; products: boolean; ideas: boolean; modes: Record<AutoJob, JobMode> };
 const NO_MODES = Object.fromEntries(AUTO_JOBS.map((j) => [j, { approve: false, live: false }])) as Record<AutoJob, JobMode>;

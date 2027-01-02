@@ -70,7 +70,7 @@ export function cleanValue(field: ChangeField, raw: string): string {
   if (field === "content" && isBlocksValue(v)) return v;
   if (field === "content" && v.replace(/<[^>]+>/g, " ").trim().length < 50) throw new Error("The new page content is too short.");
   if (field === "noindex") { v = v.toLowerCase(); if (v !== "index" && v !== "noindex") throw new Error("Indexing must be index or noindex."); }
-  if (field === "canonical" || field === "redirect") { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw new Error("Use an http(s) address."); v = u.toString(); }
+  if (field === "canonical" || field === "redirect") { if (!URL.canParse(v) || !/^https?:$/.test(new URL(v).protocol)) throw new Error(`Type the full page address, starting with https://${v ? `. “${v.slice(0, 80)}” is not one` : ""}.`); v = new URL(v).toString(); }
   if (field === "schema") {
     let parsed: unknown;
     try { parsed = JSON.parse(v); } catch { throw new Error("Structured data must be valid JSON."); }

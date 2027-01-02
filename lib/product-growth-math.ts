@@ -141,5 +141,5 @@ export const lastSent = (live: { items: SentTitle[] }[], k: string): string | nu
 export function draftMessage(r: { products: number; shopping: number; seo: number; notes: string[] }): { ok?: string; error?: string } {
   const notes = r.notes.slice(0, 3).join(" ");
   if (!r.shopping && !r.seo) return { error: `Nothing drafted. ${notes || "The Hub has no title or page fix for these products. Add words to a title, or fix the listed problems in the store or Merchant Center."}` };
-  return { ok: `To approve: ${r.shopping} Shopping title${r.shopping === 1 ? "" : "s"}, ${r.seo} page fix${r.seo === 1 ? "" : "es"}.${notes ? ` ${notes}` : ""}` };
+  return { ok: `Waiting for approval: ${r.shopping} Shopping title${r.shopping === 1 ? "" : "s"}, ${r.seo} page fix${r.seo === 1 ? "" : "es"}.${notes ? ` ${notes}` : ""}` };
 }

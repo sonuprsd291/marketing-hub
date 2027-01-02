@@ -12,7 +12,7 @@ type Row = { key: string; job?: AutoJob; title: string; text: React.ReactNode; o
 /** Approve / go-live switches for one job. Go live includes approve (enforced when saving). */
 function Modes({ job, mode }: { job: AutoJob; mode: { approve: boolean; live: boolean } }) {
   return <span className="autopilot-modes">
-    <label title="Skip To approve. The change is approved and waits for one click on Go live."><input type="checkbox" name={`${job}_approve`} defaultChecked={mode.approve} /> Auto-approve</label>
+    <label title="Skips the approval. The change waits in Approvals for one click on Go live."><input type="checkbox" name={`${job}_approve`} defaultChecked={mode.approve} /> Auto-approve</label>
     <label title="Approved and published on the website automatically. Undone if the page loses 30%+ clicks in the next 14 days."><input type="checkbox" name={`${job}_live`} defaultChecked={mode.live} /> Auto go-live</label>
   </span>;
 }

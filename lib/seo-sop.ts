@@ -743,7 +743,7 @@ export async function proposeOnPage(c: Client, pageId: string) {
   for (const [field, before, after] of [["title", s.title, r.title], ["meta", s.meta, r.meta], ["h1", s.h1, r.h1]] as const) {
     const v = String(after ?? "").trim();
     if (!v || v === before) continue;
-    try { await proposeChange({ clientId: c.id, url: p.url, field, after: v, before, reason: `SEO SOP · ${p.primaryKeyword}: ${String(r.why ?? "aimed at the mapped keyword").slice(0, 300)}`, source: "sop", sourceId: p.id }); made.push(field); } catch { /* same as live */ }
+    try { await proposeChange({ clientId: c.id, url: p.url, field, after: v, before, reason: `${p.primaryKeyword}: ${String(r.why ?? "aimed at the page's own keyword").slice(0, 300)}`, source: "sop", sourceId: p.id }); made.push(field); } catch { /* same as live */ }
   }
   if (made.length) await db.update(seoPages).set({ status: "review", updatedAt: now() }).where(eq(seoPages.id, p.id));
   return made;
