@@ -39,10 +39,11 @@ import {
   Layers3,
 } from "lucide-react";
 import { CHANNELS, menuItems, activeMenuHref, itemHref } from "@/lib/channel-navigation";
-import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf, clientInitials } from "@/lib/workspace-nav";
+import { AGENCY_SECTIONS, agencySectionOf, clientSections, clientSectionOf } from "@/lib/workspace-nav";
 import { channelOffered, type ServiceId } from "@/lib/client-services";
 import { cn } from "@/lib/format";
-import { toneClass, clientHue } from "@/lib/tones";
+import { toneClass } from "@/lib/tones";
+import { ClientAvatar } from "./client-avatar";
 import { Glide } from "./glide";
 import { Dialog } from "./map-parts";
 
@@ -145,11 +146,7 @@ export function SubmitButton({
   </>);
 }
 
-const clientAvatar = ({ value, label }: { value: string; label: string }) => value
-  ? <span aria-hidden="true" className="workspace-avatar has-hue" style={{ "--avatar-h": clientHue(label) } as React.CSSProperties}>{clientInitials(label)}</span>
-  : <span aria-hidden="true" className="workspace-avatar"><Layers3 size={14} /></span>;
-
-export function ClientSwitcher({ clients, selected, compact = false }: { clients: { id: string; name: string; clientGroup?: string | null }[]; selected: string | null; compact?: boolean }) {
+export function ClientSwitcher({ clients, selected, compact = false }: { clients: { id: string; name: string; clientGroup?: string | null; website?: string | null }[]; selected: string | null; compact?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
@@ -183,7 +180,9 @@ export function ClientSwitcher({ clients, selected, compact = false }: { clients
         <Select
           searchable nested menuLabel="Switch workspace" menuClassName="is-client-menu" menuHeight={560}
           searchPlaceholder="Search clients…" emptyLabel="No clients match your search"
-          iconOf={clientAvatar}
+          iconOf={({ value, label }) => value
+            ? <ClientAvatar key={value} id={value} name={label} website={clients.find((c) => c.id === value)?.website} />
+            : <span aria-hidden="true" className="workspace-avatar"><Layers3 size={14} /></span>}
           aria-label="Select client workspace"
           value={current}
           disabled={pending}

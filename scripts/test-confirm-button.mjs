@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../components/client-widgets.tsx", import.meta.url), "utf8");
-const button = src.slice(src.indexOf("export function SubmitButton"), src.indexOf("const clientAvatar"));
+const button = src.slice(src.indexOf("export function SubmitButton"), src.indexOf("export function ClientSwitcher"));
 
 test("SubmitButton asks on the page, not in a browser popup", () => {
   assert.doesNotMatch(button, /window\.confirm/);
