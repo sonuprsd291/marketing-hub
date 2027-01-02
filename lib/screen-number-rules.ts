@@ -65,19 +65,19 @@ function sourceCells(clients: Channel[][], linked: boolean, noun: string) {
     /** As in sumCells(), with what goes under the number. */
     count: (...of: Parameters<typeof cells.count>) => withHint(cells.count(...of), why, note),
     per: (...of: Parameters<typeof cells.per>) => withHint(cells.per(...of), why, note),
-    /** Under the number in a table, in shorter words. A total over several businesses only says why there is none. */
-    short: emptyNote(cells.has.now, linked, "No data") ?? gapNote(one ?? [], ""),
+    /** Under the number in a table, in shorter words. */
+    short: emptyNote(cells.has.now, linked, "No data") ?? cells.note ?? gapNote(one ?? [], ""),
   };
 }
 export type SourceCells = ReturnType<typeof sourceCells>;
 type Linked = Parameters<typeof adsLinked>[0] & { id: string; gscSiteUrl: string | null; ga4PropertyId: string | null };
-/** Ads, Google search and website visits of these clients together, as Home and its Results tab show them. */
-export function clientCells(clients: Linked[], d: Record<"meta" | "google" | "gsc" | "ga4", Sent>) {
+/** Ads, Google search and website visits of these clients together, as Home and its Results tab show them. `noun`: what they are, for the note under a total. */
+export function clientCells(clients: Linked[], d: Record<"meta" | "google" | "gsc" | "ga4", Sent>, noun = "clients") {
   const of = (sent: Sent, name: string, c: Linked, account: unknown): Channel => ({ name, linked: !!account, cur: sent.cur.get(c.id), prev: sent.prev.get(c.id) });
   return {
     paid: sourceCells(clients.map((c) => [of(d.meta, "Meta Ads", c, c.metaAdAccountId), of(d.google, "Google Ads", c, c.googleAdsCustomerId)]), clients.some(adsLinked), "accounts"),
-    search: sourceCells(clients.map((c) => [of(d.gsc, "Search Console", c, c.gscSiteUrl)]), clients.some((c) => c.gscSiteUrl), "clients"),
-    site: sourceCells(clients.map((c) => [of(d.ga4, "Google Analytics", c, c.ga4PropertyId)]), clients.some((c) => c.ga4PropertyId), "clients"),
+    search: sourceCells(clients.map((c) => [of(d.gsc, "Search Console", c, c.gscSiteUrl)]), clients.some((c) => c.gscSiteUrl), noun),
+    site: sourceCells(clients.map((c) => [of(d.ga4, "Google Analytics", c, c.ga4PropertyId)]), clients.some((c) => c.ga4PropertyId), noun),
   };
 }
 

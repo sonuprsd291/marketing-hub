@@ -110,7 +110,8 @@ test("clients together: account by account, with the reason when there is none",
   const under = (s) => [s.count((x) => x.sessions, num).hint, s.short];
   assert.deepEqual(spend(all), { value: "72,900", cur: 72900, prev: 72900, hint: "3 of 4 accounts compared" });
   assert.deepEqual(all.search.count((x) => x.clicks, num), { value: "540", cur: 540, prev: 510, hint: "1 of 2 clients compared" });
-  assert.deepEqual([all.paid.short, all.search.short, all.site.short], [undefined, undefined, "Not connected"], "a total in the table says nothing more");
+  assert.deepEqual([all.paid.short, all.search.short, all.site.short], ["3 of 4 accounts compared", "1 of 2 clients compared", "Not connected"], "a total in the table says it too");
+  assert.equal(clientCells([{ id: "a", ...linked }, { id: "b", ...linked }], d, "businesses").search.short, "1 of 2 businesses compared", "one client's businesses");
   assert.deepEqual([spend(one), one.paid.short], [{ value: "24,300", cur: undefined, prev: undefined, hint: "No data for Google Ads in this period" }, "No data for Google Ads"], "one client's Meta and Google are compared as a whole");
   assert.deepEqual([under(one.search), under(one.site)], [["No data in this period", "No data"], ["Not connected", "Not connected"]]);
   assert.deepEqual(under(clientCells([{ id: "b", ...linked, googleAdsCustomerId: null }], d).paid), ["Google Ads not connected", "Google Ads not connected"]);

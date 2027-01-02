@@ -182,13 +182,13 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
       </div>
       <div className="fold-list">
       {hasAds && (
-        <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} in these dates` : "None to show for these dates"} padded={false}>
+        <Fold title="Campaigns" hint={campaigns.length ? `${campaigns.length} in these dates` : campaignDetail.errors.length ? "Unavailable right now" : "None to show for these dates"} padded={false}>
           {campaignDetail.errors.length > 0 && <p className="px-5 py-3 text-xs text-amber-700">{campaignNotice(campaignDetail.errors)} <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
-          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaign data yet — run a sync.</p>}
+          {campaigns.length ? <CampaignTable rows={campaigns} currency={c.currency} /> : !campaignDetail.errors.length && <p className="p-5 text-sm text-gray-500">No campaigns to show for these dates.</p>}
         </Fold>
       )}
         {c.gscSiteUrl && (
-          <Fold title="Top search terms" hint={keywords[0] ? `Most clicks: ${keywords[0].query}` : undefined} padded={false}>
+          <Fold title="Top search terms" hint={keywords[0] ? `Most clicks: ${keywords[0].query}` : seoDetail?.error ? "Unavailable right now" : "None listed"} padded={false}>
             {seoDetail?.error&&<p className="px-5 py-3 text-xs text-amber-700">Search terms for these dates are unavailable right now. <Link href={`/clients/${c.id}/edit#channels`} className="font-semibold underline">Check connections</Link></p>}
             {keywords.length ? (
               <Table head={["Query", "Clicks", "Impr.", "CTR", "Pos."]} align={["left", "right", "right", "right", "right"]}>
@@ -203,7 +203,7 @@ export default async function ClientPage({ params, searchParams }: { params: Pro
                 ))}
               </Table>
             ) : !seoDetail?.error && (
-              <p className="p-5 text-sm text-gray-500">No keyword data yet — run a sync.</p>
+              <p className="p-5 text-sm text-gray-500">Google lists no searches for {prettyRange(current)}.</p>
             )}
           </Fold>
         )}

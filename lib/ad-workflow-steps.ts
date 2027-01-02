@@ -78,7 +78,7 @@ export function adPlace(path: string): { phase: AdPhase; step: AdStepKey | null;
 }
 
 /** What the Hub can see for one client. */
-export type PlatformFacts = { offered: boolean; connected: boolean; spend30: number; results30: number; spend7: number; results7: number; spend3: number;
+export type PlatformFacts = { offered: boolean; connected: boolean; /** Any day with data in the last 30 days. Without one, a spend of 0 there is unknown. */ data30: boolean; spend30: number; results30: number; spend7: number; results7: number; spend3: number;
   /** The highest cost per lead or purchase to accept. Google has no published standard here, so only the client's own limit applies. */ limit: number | null;
   /** Latest day with data in the last 60 days, and whether it stopped arriving while ads were spending. */ last: string | null; stale: boolean };
 export type AdFacts = {
@@ -124,7 +124,7 @@ export function adAuto(id: string, f: AdFacts): Auto | undefined {
       return missing.length ? { ok: false, detail: `${missing.join(" and ")} not connected`, problem: !f.meta.connected && !f.google.connected } : { ok: true, detail: "Connected" };
     }
     case "setup.tracking":
-      if (!spend30) return { ok: false, detail: "No ad spend in the last 30 days, so nothing to check yet" };
+      if (!spend30) return { ok: false, detail: `${!f.meta.connected && !f.google.connected ? "No ad account connected" : `No ad ${f.meta.data30 || f.google.data30 ? "spend" : "data"} in the last 30 days`}, so nothing to check yet` };
       return results30 > 0 ? { ok: true, detail: `${s(Math.round(results30), result)} in 30 days` } : { ok: false, problem: true, detail: `${cash(spend30)} spent in 30 days and no ${result}s counted`, fix: "Check the pixel, conversion events and lead form before spending more." };
     case "setup.budget": return f.budget ? { ok: true, detail: `${cash(f.budget)} a month` } : { ok: false, detail: "Not set" };
     case "setup.goal": return f.goal ? { ok: true, detail: `${cash(f.goal)} per ${result} (${f.ownGoal ? "your value" : "standard"})` } : { ok: false, detail: `No standard for ${f.currency}. Type your own.` };

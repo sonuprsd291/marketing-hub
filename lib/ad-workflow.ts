@@ -46,7 +46,7 @@ export async function adWorkflowFor(list: Client[]): Promise<Out> {
     const row = (source: string, connected: boolean) => (connected ? spend.find((x) => x.id === c.id && x.source === source) : undefined);
     const platform = (source: string, offered: boolean, connected: boolean, limit: number | null): PlatformFacts => {
       const x = row(source, connected);
-      return { offered, connected, limit, spend30: x?.spend30 ?? 0, results30: (shop ? x?.buys30 : x?.leads30) ?? 0, spend7: x?.spend7 ?? 0, results7: (shop ? x?.buys7 : x?.leads7) ?? 0, spend3: x?.spend3 ?? 0,
+      return { offered, connected, limit, data30: !!x && x.last >= daysAgo(30), spend30: x?.spend30 ?? 0, results30: (shop ? x?.buys30 : x?.leads30) ?? 0, spend7: x?.spend7 ?? 0, results7: (shop ? x?.buys7 : x?.leads7) ?? 0, spend3: x?.spend3 ?? 0,
         // A paused account has no new rows, so data counts as old only when it was spending in the last 7 days.
         last: x ? day(x.last) : null, stale: !!x && x.last < daysAgo(3) && x.spend7 > 0 };
     };

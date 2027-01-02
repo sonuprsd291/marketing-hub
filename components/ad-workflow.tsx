@@ -102,14 +102,14 @@ export async function AdSetupPage({ searchParams }: { searchParams: SP }) {
   if (!c) return <><PageHeader title={title} description={why} /><ChooseClient path="/ads/setup" why="Accounts are set up per client." /></>;
   const { facts: f } = await workflowOf(c), cash = (v: number) => money(v, f.currency), result = f.ecommerce ? "Sales" : "Leads", edit = (s: string) => `/clients/${c.id}/edit#${s}`;
   const rows = ([["Meta Ads", f.meta], ["Google Ads", f.google]] as [string, PlatformFacts][]).filter(([, p]) => p.offered || p.connected);
-  const state = (p: PlatformFacts): ["green" | "red" | "gray", string] => !p.connected ? ["red", "Not connected"] : p.stale ? ["red", "Data stopped"] : !p.last ? ["gray", "No data yet"] : !p.spend30 ? ["gray", "No spend yet"] : p.results30 ? ["green", "Working"] : ["red", `No ${result.toLowerCase()} counted`];
+  const state = (p: PlatformFacts): ["green" | "red" | "gray", string] => !p.connected ? ["red", "Not connected"] : p.stale ? ["red", "Data stopped"] : !p.last ? ["gray", "No data yet"] : !p.data30 ? ["gray", "No data in 30 days"] : !p.spend30 ? ["gray", "No spend yet"] : p.results30 ? ["green", "Working"] : ["red", `No ${result.toLowerCase()} counted`];
   return <>
     <PageHeader title={title} description={`${c.name} · ${why}`} /><Flash sp={sp} />
     <AdStepCheck client={c} step="accounts" />
     <Card padded={false} title="Ad accounts" actions={<Link href={edit("channels")} className="link text-xs">Change accounts</Link>}>
       {rows.length ? <Table head={["Account", "Status", "Latest data", "Spend, 30 days", `${result}, 30 days`]} align={["left", "left", "left", "right", "right"]}>{rows.map(([name, p]) => { const [tone, text] = state(p); return <tr key={name}>
         <td className="font-medium">{name}</td><td>{p.connected ? <Badge tone={tone}>{text}</Badge> : <Link href={edit("channels")} className="btn btn-sm">Connect {name}</Link>}</td>
-        <td>{p.last ?? "–"}</td><td className="text-right tabular-nums">{p.last ? cash(p.spend30) : "–"}</td><td className="text-right tabular-nums">{p.last ? num(p.results30) : "–"}</td>
+        <td>{p.last ?? "–"}</td><td className="text-right tabular-nums">{p.data30 ? cash(p.spend30) : "–"}</td><td className="text-right tabular-nums">{p.data30 ? num(p.results30) : "–"}</td>
       </tr>; })}</Table> : <div className="p-6"><Empty title="Ads are off for this client">Add Meta Ads or Google Ads to their services in <Link href={edit("business")} className="link">Client setup</Link>.</Empty></div>}
     </Card>
     <Card title="Monthly budget" className="mt-6" actions={<Link href={edit("automation")} className="link text-xs">{f.budget ? "Change budget" : "Set budget"}</Link>}>
