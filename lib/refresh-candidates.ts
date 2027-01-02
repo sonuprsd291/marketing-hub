@@ -19,7 +19,7 @@ import {frozenPages} from './seo-safe';
 import {pageKeyOf} from './seo-safe-rules';
 
 export type {RefreshQuery} from './refresh-rules';
-export type RefreshCandidate={page:string;clicks:number;/** Null when Google has nothing for the period before. */prevClicks:number|null;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];/** Every search the page shows for, also ones the client leaves out. */seen?:(RefreshQuery&{excluded?:boolean})[];/** Searches the keyword map gives to another page. */linkTo?:{phrase:string;page:string}[];ctrFix:boolean};
+export type RefreshCandidate={page:string;clicks:number;/** Null when Google has nothing for the period before. */prevClicks:number|null;impressions:number;ctr:number;position:number;score:number;reasons:string[];suggestions:string[];queries:RefreshQuery[];/** Every search the page shows for, also ones the client leaves out. */seen?:(RefreshQuery&{excluded?:boolean})[];/** Searches the keyword map gives to another page. */linkTo?:{phrase:string;page:string}[];ctrFix:boolean;/** It lost clicks on its own, not with the rest of the site. */ownFall:boolean};
 type PageRow={page:string;clicks:number;prevClicks:number;impressions:number;ctr:number;position:number};
 const siteTotals=(pages:PageRow[])=>pages.reduce((a,p)=>({clicks:a.clicks+p.clicks,prevClicks:a.prevClicks+p.prevClicks}),{clicks:0,prevClicks:0});
 function declineReason(p:PageRow,site:{clicks:number;prevClicks:number}){
@@ -74,10 +74,10 @@ function candidate(p:PageRow,reasons:string[],score:number,f:Flags,all:Seen[],ke
   if(kw&&!queries.some(q=>q.query.toLowerCase()===kw)){const hit=sorted.find(q=>q.query.toLowerCase()===kw);if(hit)queries.push(hit);}
   const suggestions=refreshSuggestions({page:p.page,queries,best:f.best,brand:f.brand,ctrFix:f.ctrFix,decl:f.decl,siteWide:f.siteWide,striking:f.striking,owner,mine:ownedHere(f.owners??[],p.page)});
   const linkTo=usable.slice(0,25).flatMap(q=>{const to=owner(q.query);return to?[{phrase:q.query,page:to}]:[];}).filter((x,i,l)=>l.findIndex(y=>y.page===x.page)===i).slice(0,3);
-  return {page:p.page,clicks:p.clicks,prevClicks:f.hasPrevious?p.prevClicks:null,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,seen:sorted.slice(0,15),linkTo,ctrFix:f.ctrFix};
+  return {page:p.page,clicks:p.clicks,prevClicks:f.hasPrevious?p.prevClicks:null,impressions:p.impressions,ctr:p.ctr,position:p.position,score,reasons,suggestions,queries,seen:sorted.slice(0,15),linkTo,ctrFix:f.ctrFix,ownFall:f.decl&&!f.siteWide};
 }
 /** Evidence for any one page on the client's site (flagged or not), e.g. from Rankings › Improve this page. */
-export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate&{rates:SiteRates;dates:FairDates}>{
+export async function pageEvidence(c:Client,current:Range,previous:Range,page:string,keyword?:string):Promise<RefreshCandidate&{/** The click rate to expect at its position. */expected:number;rates:SiteRates;dates:FairDates}>{
  clientPage(c,page);
  if(!c.gscSiteUrl)throw new Error('Connect Search Console to analyse this page.');
  const anomaly=await clientImpressionAnomaly(c.id).catch(()=>null);
@@ -99,5 +99,5 @@ export async function pageEvidence(c:Client,current:Range,previous:Range,page:st
  // Which of its searches another page ranks clearly better for, so they are linked to, not added here.
  let best:SiteSearches|undefined;
  if(rows.some(q=>q.impressions>=10)){try{best=siteSearches((await gscQuery(c.gscSiteUrl,{startDate:now.start,endDate:now.end,dimensions:['page','query'],rowLimit:5000})).map(row=>({page:row.keys[0],query:row.keys[1],impressions:row.impressions,position:row.position})));}catch{best=undefined;}}
- return {...candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,hasPrevious:!!listed&&r.data.hasPrevious,brand:clientBrandTerms(c),best,owners},rows,keyword),rates:r.data.rates,dates:r.data.dates};
+ return {...candidate(p,reasons,0,{ctrFix:ctr,decl,siteWide,striking,hasPrevious:!!listed&&r.data.hasPrevious,brand:clientBrandTerms(c),best,owners},rows,keyword),expected:benchmarkCtr(p.position,r.data.rates,p.page),rates:r.data.rates,dates:r.data.dates};
 }

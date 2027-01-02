@@ -37,6 +37,8 @@ export async function SeoCompetitors({ searchParams }: { searchParams: SP }) {
 
   const top = d.competitors.slice(0, 12), maxShare = Math.max(1, ...top.map((x) => x.share));
   const mine = d.client;
+  /** The client's own page on Google for a keyword. */
+  const own = (keyword: string) => d.snapshot.find((k) => k.keyword === keyword)?.results.find((r) => r.domain === d.host || r.domain.endsWith(`.${d.host}`))?.url ?? null;
   return <>{header}
     <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       <div className="stat-card"><div className="stat-label">Your share of voice</div><div className="stat-value">{pct(mine?.share ?? 0, 1)}</div><div className="mt-1">{shareDelta(mine?.share ?? 0, d.prevClientShare)} <span className="text-xs text-slate-400">vs a week ago</span></div></div>
@@ -69,7 +71,7 @@ export async function SeoCompetitors({ searchParams }: { searchParams: SP }) {
             <td className="max-w-[240px] truncate" title={g.leaderUrl ?? g.leader}>{g.leaderUrl ? <a href={g.leaderUrl} target="_blank" rel="noreferrer" className="link">{g.leader}</a> : g.leader}<span className="block truncate text-xs text-slate-400">{short(g.leaderUrl)}</span></td>
             <td className="text-right tabular-nums">{g.leaderPosition}</td>
             <td className="text-right tabular-nums">{g.competitorsAhead}</td>
-            <td><Link href={g.clientPosition ? `/seo/page-improve?${new URLSearchParams({ client: c.id, keyword: g.keyword })}` : `/seo/content?client=${c.id}`} className="text-xs text-blue-700">{g.clientPosition ? "Improve page →" : "Plan an article →"}</Link></td>
+            <td>{own(g.keyword) ? <Link href={`/seo/page-improve?${new URLSearchParams({ client: c.id, page: own(g.keyword)!, keyword: g.keyword })}`} className="link text-xs">Improve page</Link> : g.clientPosition ? null : <Link href={`/seo/content?client=${c.id}`} className="link text-xs">Plan an article</Link>}</td>
           </tr>)}
         </Table>}
     </Card>

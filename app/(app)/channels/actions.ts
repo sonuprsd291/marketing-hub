@@ -145,7 +145,8 @@ export async function analyseRefreshPage(fd:FormData) {
     const a=await analysePage(c,current,item);
     // A page typed in by hand isn't in the list, so show its analysis on its Page workbench.
     if(field(fd,"toWorkbench")==="1")fd.set("returnTo",`/seo/page-improve?${new URLSearchParams({page,range:"custom",start:current.start,end:current.end})}`);
-    message=a.aiError?{error:`Page checked (technical checks ${a.score}/100), but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:`Page analysed: ${a.ai?.gaps.length??0} content gap${a.ai?.gaps.length===1?"":"s"}, technical checks ${a.score}/100. Choose the edits, then create the draft.`};
+    const gaps=a.ai?.gaps.length??0,points=a.findings.length;
+    message=a.aiError?{error:`The page was read, but ${a.aiError.charAt(0).toLowerCase()}${a.aiError.slice(1)}`}:{ok:gaps+points?`Page analysed: ${[gaps&&`${gaps} thing${gaps===1?"":"s"} missing`,points&&`${points} point${points===1?"":"s"} to fix`].filter(Boolean).join(", ")}.`:"Page analysed. Nothing is missing and nothing needs fixing."};
   }catch(error){message={error:error instanceof Error&&!["TimeoutError","AbortError"].includes(error.name)&&error.message!=="fetch failed"?errorText(error):"The page could not be read in time. Try again."};}
   finish(fd,message);
 }

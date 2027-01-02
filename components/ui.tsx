@@ -137,7 +137,7 @@ export function NextStepCard({ label = "Do this next", title, children, action }
     <div className="min-w-0 flex-1">
       <p className="next-step-label">{label}</p>
       <h2 id="next-step">{title}</h2>
-      {children && <p className="next-step-text">{children}</p>}
+      {children && <div className="next-step-text">{children}</div>}
     </div>
     {action}
   </section>;

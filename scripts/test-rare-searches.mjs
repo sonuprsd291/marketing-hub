@@ -87,8 +87,8 @@ test("local searches: screen and connector say so in place of a position", async
 // ─── One page's searches ────────────────────────────────
 test("page analysis: the page's own searches", async () => {
   const facts = { words: 1, headings: 1, internalLinks: 1, imagesNoAlt: 0, images: 0, title: "", h1: "", description: "", schema: [], faq: false };
-  const { PageAnalysisPanel } = load("components/page-analysis-panel.tsx", { "@/lib/page-analysis": { analysisEdits: () => [] }, "@/lib/dates": { prettyDate: () => "" }, "./ui": { Badge: "b" } });
-  const rows = cells(await draw(PageAnalysisPanel({ a: { at: "", score: 1, facts, ai: null, findings: [], outline: [], coverage: ROWS.map((q) => ({ ...q, status: "strong" })) } }))).slice(1);
+  const { PageAnalysisPanel } = load("components/page-analysis-panel.tsx", { "@/lib/page-analysis": { analysisEdits: () => [] }, "@/lib/dates": { prettyDate: () => "" }, "./ui": { Badge: "b", Table: "table" } });
+  const rows = cells(await draw(PageAnalysisPanel({ a: { at: "", score: 1, facts, ai: null, findings: [], outline: [], coverage: ROWS.map((q) => ({ ...q, status: "strong" })) } })));
   assert.deepEqual(rows.map((c) => c.slice(0, 3)), [["seen often", "8.2", "400"], ["seen ten times", "12.0", "10"], ["seen six times", "Too little data", "6"], ["never seen", "—", "0"]]);
 });
 test("title rewriter: the keywords to choose from", async () => {

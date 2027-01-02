@@ -59,6 +59,19 @@ export function queryCoverage(o: PageOutline, queries: PageQuery[], ownerOf: (qu
   });
 }
 
+/** How well the page answers a search, in words. A search that is only in the title is not "not on the page". */
+export function coverageWord(q: Pick<QueryCoverage, "status" | "inTitle" | "inH1" | "inBody">): { text: string; tone: "green" | "amber" | "red" } {
+  if (q.status === "strong") return { text: "Covered", tone: "green" };
+  if (q.status === "partial") return { text: q.inBody ? "Mentioned only" : "Only in a heading", tone: "amber" };
+  return q.inTitle || q.inH1 ? { text: q.inH1 ? "Only in the main heading" : "Only in the title", tone: "amber" } : { text: "Not on the page", tone: "red" };
+}
+
+/** A suggestion made from the numbers alone that the page, now that it is read, follows already. */
+export function alreadyDone(suggestion: string, coverage: QueryCoverage[]): boolean {
+  const named = suggestion.match(/^(Cover|Answer|Strengthen the opening and headings around) “([^”]+)”/), q = named && coverage.find((c) => c.query.toLowerCase() === named[2].toLowerCase());
+  return !!q && (q.status === "strong" || (named[1] === "Cover" && (q.inH1 || q.inHeadings)));
+}
+
 /** Evidence-only findings, most important first. Every finding names the fix. */
 export function pageFindings(o: PageOutline, all: QueryCoverage[], pageType: "home" | "page" = "page"): PageFinding[] {
   const out: PageFinding[] = [];

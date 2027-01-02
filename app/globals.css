@@ -2752,6 +2752,14 @@ html:has(.login-bg){background:#080b1c}
 .next-step-label{font-size:13px;font-weight:600;color:#ffffffd9}
 .next-step h2{margin-top:4px;font-size:21px;line-height:1.25;font-weight:650;letter-spacing:-.3px;color:#fff}
 .next-step-text,.next-step-text span{margin-top:4px;font-size:14px;line-height:1.5;color:#ffffffd9!important}
+/* Why a step is there: in the box for the next step and in the list after it. */
+.why,.why-one{margin-top:4px;font-size:13.5px;line-height:1.55;color:var(--muted)}
+.why{display:grid;gap:2px}
+.why>li{position:relative;padding-left:14px}
+.why>li::before{content:"";position:absolute;left:2px;top:.65em;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.6}
+.why-more{margin-top:4px}
+.next-step :is(.why,.why-one){font-size:14px;color:#ffffffd9}
+.next-step .why-more>summary,.next-step .why-more>summary:hover{color:#fff;background:#ffffff1f}
 .next-step .btn-primary,.next-step .btn{background:#fff!important;border-color:#fff!important;color:#10162b!important;box-shadow:none}
 .next-step a:focus-visible,.next-step button:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .alert-cards{display:grid;gap:12px}
@@ -2827,6 +2835,8 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .acc.is-card{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface)}
 .fold>summary strong{flex:0 1 auto;font-size:14.5px;font-weight:650;color:var(--ink)}
 .fold>summary>span{flex:0 100 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:400;color:var(--muted)}
+/* On a phone the short note gets its own line, so it can be read without opening the box. */
+@media (max-width:639px){.fold>summary{position:relative;flex-wrap:wrap;gap:2px 12px;padding-right:56px!important}.fold>summary strong,.fold>summary>span{flex:1 1 100%}.fold>summary>span{white-space:normal}.fold>summary::after{position:absolute;top:50%;right:14px;margin-top:-14px}}
 .disclosure>summary{padding:12px 18px}
 .disclosure>summary{border-radius:0}
 .tool-row>summary{border-radius:13px;min-height:52px;padding:10px 14px 10px 18px;font-size:14px}
@@ -2887,6 +2897,7 @@ details:where(:is([class*="rounded-"],.hub-card.p-5):not(.channel-nav,.custom-da
 .add-link{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:start;padding:4px 20px 20px}
 .add-link label{display:block;margin-bottom:6px;font-size:12px;font-weight:500;color:var(--muted)}
 .add-link>button{justify-self:start}
+@media (min-width:640px){.add-link>button{margin-top:24px}}
 .add-link>p{grid-column:1/-1;font-size:12px;color:var(--muted)}
 .tick-head{display:flex;align-items:center;gap:12px;font-size:14px;cursor:pointer}
 .tick-head>span:first-of-type{flex:1;min-width:0}

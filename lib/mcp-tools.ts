@@ -668,7 +668,7 @@ export async function refreshPages(c: Client, a: { days?: number; start?: string
   const { savedPageAnalysis } = await import("./page-analysis"), { fairNote } = await import("./screen-number-rules");
   const r = range({ days: a.days ?? 28, start: a.start, end: a.end });
   // One page on request, whether or not it made the list.
-  const one = a.page?.trim() ? await plain(pageUrl(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
+  const one = a.page?.trim() ? await plain(knownPage(c, a.page).then((u) => pageEvidence(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, u, a.keyword?.trim().slice(0, 200) || undefined))) : null;
   const { items, error, notice, noData, dates } = one ? { items: [one], error: null, notice: null, noData: false, dates: one.dates } : await plain(refreshCandidates(c, { start: r.start, end: r.end }, { start: r.prevStart, end: r.prevEnd }, Math.min(Math.max(a.limit ?? 10, 1), 25)));
   if (error) throw new ToolError(error);
   const saved = await Promise.all(items.map((i) => savedPageAnalysis(c.id, i.page).catch(() => null)));
@@ -682,10 +682,10 @@ export async function refreshPages(c: Client, a: { days?: number; start?: string
 /** The last saved in-depth analysis of one page (score, facts, query coverage, findings, AI content gaps). */
 export async function pageAnalysis(c: Client, page: string) {
   const { savedPageAnalysis } = await import("./page-analysis");
-  const url = await pageUrl(c, page);
-  const a = (await savedPageAnalysis(c.id, page)) ?? (url !== page ? await savedPageAnalysis(c.id, url) : null);
+  const url = await knownPage(c, page);
+  const a = (await savedPageAnalysis(c.id, url)) ?? (url !== page ? await savedPageAnalysis(c.id, page) : null);
   const facts = await liveFacts(c, url);
-  if (!a) return { client: c.name, page: url, analysed: false, ...facts, note: "No saved in-depth analysis yet. Below is what the Hub already knows (index status, its own page check, Search Console). Run analyse_page (write access) or SEO → Refresh for the full analysis." };
+  if (!a) return { client: c.name, page: url, analysed: false, ...facts, note: "No saved in-depth analysis yet. Below is what the Hub already knows (index status, its own page check, Search Console). Run analyse_page (write access), or press Analyse page in the Page workbench, for the full analysis." };
   return { client: c.name, analysed: true, ...a, ...facts };
 }
 
@@ -695,6 +695,9 @@ export async function pageUrl(c: Client, value: string): Promise<string> {
   const v = value.trim();
   try { return clientPage(c, v.startsWith("/") && c.website ? new URL(v, c.website).toString() : v); } catch (e) { throw new ToolError(e instanceof Error ? e.message : "Not a page on this client's website."); }
 }
+
+/** The same for reading: typed without its last slash or with www, a page the Hub knows is still found. */
+export const knownPage = async (c: Client, value: string) => (await import("./page-workbench")).knownAddress(c.id, await pageUrl(c, value));
 
 /** What the Hub already holds for one page: Google/Bing index status, its own fetch of the page and Search Console numbers (28 days). */
 async function liveFacts(c: Client, url: string) {
