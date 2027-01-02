@@ -11,7 +11,6 @@ import { servicesOf, channelOffered } from "@/lib/client-services";
 import { CommandMenu } from "./command-menu";
 import { NavProgress } from "./nav-progress";
 import { CountUp } from "./count-up";
-import { clientHue } from "@/lib/tones";
 import { ClientScope } from "./client-link";
 import Link from "./client-link";
 import { ClientSwitcher, SidebarNav, MobileTabBar, ChannelTabs } from "./client-widgets";
@@ -22,12 +21,13 @@ import { LocalFlowBar } from "./local-flow";
 import { localPageName, localPart } from "@/lib/local-parts";
 import { adPlace } from "@/lib/ad-workflow-steps";
 import { searchGroupOf, searchGroup } from "@/lib/seo-workflow";
-import { clientInitials, breadcrumbName } from "@/lib/workspace-nav";
+import { ClientAvatar } from "./client-avatar";
+import { breadcrumbName } from "@/lib/workspace-nav";
 import { logout } from "@/app/(app)/actions";
 
 type Count = { clientId: string; n: number };
 export function AppShell({ children, options, selected, name, email, counts, role, liveResults }: {
-  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; services?: unknown; websiteType?: string | null; store?: boolean }[];
+  children: React.ReactNode; options: { id: string; name: string; clientGroup?: string | null; website?: string | null; services?: unknown; websiteType?: string | null; store?: boolean }[];
   selected: string | null; name: string; email: string; counts: Record<string, Count[]>; role:UserRole; liveResults: boolean;
 }) {
   const pathname = usePathname();
@@ -108,7 +108,7 @@ export function AppShell({ children, options, selected, name, email, counts, rol
             <button ref={menu} className="btn topbar-menu-button hidden" onClick={() => setOpen(true)} aria-label="Open navigation" aria-expanded={open} aria-controls="hub-navigation"><Menu size={18}/></button>
             {!agency && <div className="topbar-client lg:hidden"><ClientSwitcher clients={options} selected={scope} compact /></div>}
             {agency && <span className="topbar-client-agency lg:hidden">Agency settings</span>}
-            <div className="topbar-breadcrumb"><span className={`workspace-avatar${client && !agency ? " has-hue" : ""}`} style={client && !agency ? { "--avatar-h": clientHue(client.name) } as React.CSSProperties : undefined}>{agency ? <Layers3 size={15}/> : client ? clientInitials(client.name) : <Layers3 size={15}/>}</span><span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
+            <div className="topbar-breadcrumb">{client && !agency ? <ClientAvatar key={client.id} id={client.id} name={client.name} website={client.website} /> : <span className="workspace-avatar"><Layers3 size={15}/></span>}<span className="breadcrumb-client">{agency ? "Agency" : client?.name ?? "All clients"}</span><ChevronRight size={13}/><span>{pageName}</span></div>
             <div className="topbar-actions"><CommandMenu clients={options}/><Link href="/dashboard?tab=alerts" className="icon-button notification-button" aria-label={`${badges["/alerts"] || 0} open alerts`}><Bell size={18}/>{Boolean(badges["/alerts"]) && <span/>}</Link></div>
           </header>
           <main id="main-content" className="hub-main" key={`${scope ?? "all"}:${pathname}`}><div className="page-enter">{role==="viewer"&&<div className="role-notice">Viewer access · You can explore all client data and reports. Editing and publishing are disabled.</div>}{offNote&&<div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{offNote} <Link href={`/clients/${client!.id}/edit#business`} className="font-semibold underline">Change services</Link></div>}<ReportsNav services={client ? servicesOf(client) : null} /><IdeasNav services={client ? servicesOf(client) : null} counts={ideaCounts} /><TasksNav /><ChannelTabs counts={badges} services={client ? servicesOf(client) : null} /><AdsFlowBar services={client ? servicesOf(client) : null} waiting={badges["/ads/changes"] ?? 0} /><LocalFlowBar liveResults={liveResults} waiting={{ profile: badges["/local/profile"], photos: badges["/local/photos"], posts: badges["/local/posts"], reviews: badges["/local/reviews"] }} />{(!client || channelOffered(servicesOf(client), "seo")) && <SeoFlowBar websiteType={client?.websiteType} clientChosen={Boolean(client)} liveResults={liveResults} />}{children}</div></main>
